@@ -52,6 +52,11 @@ function CompressWorkspace({ activeFile, compressPdf, resetWorkspace, processedF
     compressPdf(activeFile.id, getLevel(sliderVal));
   };
 
+  const originalSizeVal = parseFloat(activeFile.size) || 0;
+  const reductionPercent = sliderVal === 1 ? 70 : sliderVal === 2 ? 50 : 20;
+  const remainingPercent = 100 - reductionPercent;
+  const estimatedSizeVal = originalSizeVal * (remainingPercent / 100);
+
   return (
     <div className="space-y-6 animate-fade-in">
       {/* File Metadata Info */}
@@ -80,37 +85,80 @@ function CompressWorkspace({ activeFile, compressPdf, resetWorkspace, processedF
       {!processedFile ? (
         /* Form Slider & CTA Option */
         <div className="space-y-8 text-left">
-          <div className="space-y-4">
+          <div className="space-y-6">
             <div className="flex justify-between items-center">
-              <label htmlFor="compress-slider" className="block text-xs font-semibold tracking-wider text-zinc-450 uppercase">
+              <label htmlFor="compress-slider" className="block text-xs font-semibold tracking-wider text-zinc-400 uppercase">
                 Compression Level
               </label>
-              <span className="text-xs font-medium text-[#00C6FF] bg-[#00C6FF]/10 border border-[#00C6FF]/20 px-2 py-0.5 rounded-md">
-                {getLevel(sliderVal).toUpperCase()}
+              <span className="text-xs font-semibold text-[#00C6FF] bg-[#00C6FF]/10 border border-[#00C6FF]/20 px-2.5 py-0.5 rounded-md uppercase tracking-wider">
+                {getLevel(sliderVal) === "high" ? "High (Smallest Size)" : getLevel(sliderVal) === "medium" ? "Medium (Balanced)" : "Low (Best Quality)"}
               </span>
             </div>
             
-            <input
-              id="compress-slider"
-              type="range"
-              min="1"
-              max="3"
-              step="1"
-              value={sliderVal}
-              onChange={(e) => setSliderVal(parseInt(e.target.value, 10))}
-              className="w-full h-2 bg-zinc-850 rounded-lg appearance-none cursor-pointer accent-[#007AFF]"
-            />
-            
-            <div className="flex justify-between text-[10px] text-zinc-500 font-medium px-1">
-              <span>Max Compression</span>
-              <span>Balanced</span>
-              <span>Max Quality</span>
+            <div className="relative pt-1">
+              <input
+                id="compress-slider"
+                type="range"
+                min="1"
+                max="3"
+                step="1"
+                value={sliderVal}
+                onChange={(e) => setSliderVal(parseInt(e.target.value, 10))}
+                className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[#007AFF] hover:accent-[#00C6FF] transition-colors focus:outline-none"
+              />
+              
+              <div className="flex justify-between text-[10px] text-zinc-500 font-bold px-1 mt-2 tracking-wide uppercase">
+                <span className={sliderVal === 1 ? "text-[#00C6FF] transition-colors duration-300" : "transition-colors duration-300"}>High Compression</span>
+                <span className={sliderVal === 2 ? "text-[#00C6FF] transition-colors duration-300" : "transition-colors duration-300"}>Balanced</span>
+                <span className={sliderVal === 3 ? "text-[#00C6FF] transition-colors duration-300" : "transition-colors duration-300"}>Max Quality</span>
+              </div>
             </div>
 
+            {/* Dynamic Shrinking Progress Bar */}
+            <div className="space-y-2 pt-2">
+              <div className="flex justify-between text-xs text-zinc-400 font-mono">
+                <span>Original File Size: 100%</span>
+                <span className="text-[#00C6FF] font-semibold">Estimated: {remainingPercent}% size</span>
+              </div>
+              <div className="w-full h-3.5 bg-zinc-950 rounded-full border border-white/5 overflow-hidden p-0.5 relative">
+                <div
+                  style={{ width: `${remainingPercent}%` }}
+                  className="h-full bg-gradient-to-r from-[#007AFF] to-[#00C6FF] rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(0,198,255,0.4)]"
+                />
+              </div>
+            </div>
+
+            {/* Premium Metrics Comparison Card */}
+            <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-zinc-950/40 border border-white/5 font-mono text-center relative overflow-hidden group">
+              <div className="absolute -inset-px bg-gradient-to-r from-[#00C6FF]/5 to-indigo-500/5 rounded-2xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+              
+              <div className="space-y-1">
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Original</span>
+                <span className="block text-sm font-bold text-zinc-350">
+                  {originalSizeVal.toFixed(2)} MB
+                </span>
+              </div>
+              
+              <div className="space-y-1 border-x border-white/5">
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Estimated</span>
+                <span className="block text-sm font-bold text-white transition-all duration-500">
+                  {estimatedSizeVal.toFixed(2)} MB
+                </span>
+              </div>
+              
+              <div className="space-y-1">
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Saving</span>
+                <span className="block text-sm font-extrabold text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.2)] transition-all duration-500">
+                  -{reductionPercent}%
+                </span>
+              </div>
+            </div>
+
+            {/* Mode Details Info */}
             <div className="p-4 rounded-xl bg-zinc-950/40 border border-[#ffffff08] text-xs text-zinc-450 leading-relaxed font-mono">
               Mode: <span className="text-white">{getLabel(sliderVal)}</span>
               <br />
-              Target: <span className="text-zinc-350">{sliderVal === 1 ? "~42% size reduction" : sliderVal === 3 ? "~5% size reduction" : "~22% size reduction"}</span>
+              Optimization Target: <span className="text-zinc-350">{sliderVal === 1 ? "Maximum reduction, image subsampling active" : sliderVal === 3 ? "Lossless structural optimizations only" : "Balanced compression and high visual fidelity"}</span>
             </div>
           </div>
 
@@ -340,54 +388,11 @@ export default function CompressPage() {
         </section>
 
         {/* Informative Security Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-4xl mx-auto w-full">
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#007AFF] group-hover:scale-105 transition-transform shadow-inner">
-              <Shield className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Absolute Local Privacy</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              No files are sent to servers. Document reading, page splitting, merging and formatting runs entirely inside your browser memory context.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#00C6FF] group-hover:scale-105 transition-transform shadow-inner">
-              <Zap className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Hardware-Accelerated</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              Leveraging optimized WebAssembly engines compiled from Rust & C, AeroPDF splits and compresses documents at maximum speed.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-violet-400 group-hover:scale-105 transition-transform shadow-inner">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Clean User Experience</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              No clutter, ads, or signup paywalls. Just a fast, responsive dark-themed workspace built for streamlined document editing.
-            </p>
-          </div>
-        </section>
 
       </main>
 
       {/* Glassmorphism Footer */}
-      <footer className="border-t border-[#ffffff15] bg-[#09090b] py-8 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div>
-            <span className="font-semibold text-zinc-400">AeroPDF Workspace</span> • Built for local client-side processing.
-          </div>
-          <div className="flex items-center gap-6">
-            <span className="flex items-center gap-1">
-              <Lock className="h-3 w-3 text-emerald-500" /> Secure Sandbox Verified
-            </span>
-            <span>No Cloud Database Connections</span>
-          </div>
-        </div>
-      </footer>
+      
     </div>
   );
 }

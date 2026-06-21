@@ -260,19 +260,7 @@ export default function PdfToJpgPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-[#ffffff15] bg-[#09090b] py-8 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div>
-            <span className="font-semibold text-zinc-400">AeroPDF Workspace</span> • Built for local client-side processing.
-          </div>
-          <div className="flex items-center gap-6">
-            <span className="flex items-center gap-1">
-              <CheckCircle className="h-3 w-3 text-emerald-550" /> Secure Sandbox Verified
-            </span>
-            <span>No Cloud Database Connections</span>
-          </div>
-        </div>
-      </footer>
+      
     </div>
   );
 }
