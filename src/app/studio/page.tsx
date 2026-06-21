@@ -1,5 +1,6 @@
 "use client";
  
+import React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -11,6 +12,45 @@ import {
   ArrowLeft
 } from "lucide-react";
 
+// Error Boundary to catch dynamic loading / runtime rendering failures on mobile viewports
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("AeroPDF Studio Hydration or Render Exception caught:", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="py-12 px-6 flex flex-col items-center justify-center text-center bg-rose-500/10 border border-rose-500/20 rounded-3xl backdrop-blur-md max-w-xl mx-auto my-10 shadow-lg">
+          <div className="h-12 w-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center mb-4 text-xl font-bold">
+            ⚠
+          </div>
+          <h3 className="text-base font-bold text-white mb-2">Studio Workspace Failed to Load</h3>
+          <p className="text-zinc-400 text-xs leading-relaxed mb-6">
+            {this.state.error?.message || "An unexpected error occurred during client-side hydration."}
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-xl border border-white/10 transition-colors shadow"
+          >
+            Reload Studio
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // Load StudioWorkspace client-side only to prevent SSR/window dependencies issues
 const StudioWorkspace = dynamic(() => import("./StudioWorkspace"), {
   ssr: false,
@@ -21,6 +61,7 @@ const StudioWorkspace = dynamic(() => import("./StudioWorkspace"), {
     </div>
   )
 });
+
 
 export default function StudioPage() {
   return (
@@ -85,59 +126,16 @@ export default function StudioPage() {
         </section>
 
         {/* Workspace Container */}
-        <section className="w-full mb-12">
-          <StudioWorkspace />
-        </section>
-
-        {/* Informative Security Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-4xl mx-auto w-full">
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#007AFF] group-hover:scale-105 transition-transform shadow-inner">
-              <Shield className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Absolute Local Privacy</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              No files are sent to servers. Document reading, page splitting, merging and formatting runs entirely inside your browser memory context.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#00C6FF] group-hover:scale-105 transition-transform shadow-inner">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Sequential Operations</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              Perform multiple modifications sequentially on a single document in-memory. Download once only when you are finished.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-violet-400 group-hover:scale-105 transition-transform shadow-inner">
-              <Lock className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Secure Client Exporter</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              Apply strong passwords or optimized stream compression during export, running purely client-side inside a secure sandbox.
-            </p>
-          </div>
+        <section className="w-full mb-6">
+          <ErrorBoundary>
+            <StudioWorkspace />
+          </ErrorBoundary>
         </section>
 
       </main>
 
       {/* Glassmorphism Footer */}
-      <footer className="border-t border-[#ffffff15] bg-[#09090b] py-8 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div>
-            <span className="font-semibold text-zinc-400">AeroPDF Workspace</span> • Built for local client-side processing.
-          </div>
-          <div className="flex items-center gap-6">
-            <span className="flex items-center gap-1">
-              <Lock className="h-3 w-3 text-emerald-500" /> Secure Sandbox Verified
-            </span>
-            <span>No Cloud Database Connections</span>
-          </div>
-        </div>
-      </footer>
+      
     </div>
   );
 }

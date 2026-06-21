@@ -99,54 +99,11 @@ export default function ScanPage() {
         </section>
 
         {/* Informative Security Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-4xl mx-auto w-full">
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#007AFF] group-hover:scale-105 transition-transform shadow-inner">
-              <Shield className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Absolute Local Privacy</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              No files or camera data are sent to servers. Everything remains inside the local client sandbox memory.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-[#00C6FF] group-hover:scale-105 transition-transform shadow-inner">
-              <Camera className="h-4 w-4" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Direct Device Stream</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              Direct access to rear (environment) or front cameras on mobile devices to easily scan documents with standard resolutions.
-            </p>
-          </div>
-
-          <div className="p-6 rounded-2xl border border-[#ffffff15] bg-zinc-900/10 backdrop-blur-sm relative overflow-hidden group hover:border-[#ffffff25] transition-all">
-            <div className="h-9 w-9 rounded-lg bg-zinc-900 border border-[#ffffff15] flex items-center justify-center mb-4 text-violet-400 group-hover:scale-105 transition-transform shadow-inner">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <h3 className="text-sm font-semibold text-white mb-2 text-left">Clean User Experience</h3>
-            <p className="text-zinc-400 text-xs leading-relaxed text-left font-medium">
-              No clutter, ads, or signup paywalls. Just a fast, responsive dark-themed workspace built for streamlined document editing.
-            </p>
-          </div>
-        </section>
 
       </main>
 
       {/* Glassmorphism Footer */}
-      <footer className="border-t border-[#ffffff15] bg-[#09090b] py-8 text-xs text-zinc-500">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div>
-            <span className="font-semibold text-zinc-400">AeroPDF Workspace</span> • Built for local client-side processing.
-          </div>
-          <div className="flex items-center gap-6">
-            <span className="flex items-center gap-1">
-              <Lock className="h-3 w-3 text-emerald-500" /> Secure Sandbox Verified
-            </span>
-            <span>No Cloud Database Connections</span>
-          </div>
-        </div>
-      </footer>
+      
     </div>
   );
 }

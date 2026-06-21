@@ -29,6 +29,12 @@ interface PdfContextType {
   } | null;
   activeStudioFile: Uint8Array | null;
   setActiveStudioFile: (file: Uint8Array | null) => void;
+  historyStack: Uint8Array[];
+  futureStack: Uint8Array[];
+  saveToHistory: (buffer: Uint8Array) => void;
+  clearHistory: () => void;
+  undoStudioAction: () => void;
+  redoStudioAction: () => void;
   rotateStudioFile: (buffer: Uint8Array, rotationMap: { [pageIndex: number]: number }) => Promise<Uint8Array>;
   watermarkStudioFile: (buffer: Uint8Array, text: string, position: string) => Promise<Uint8Array>;
   deleteStudioPages: (buffer: Uint8Array, pageIndices: number[]) => Promise<Uint8Array>;
@@ -36,6 +42,7 @@ interface PdfContextType {
   addPageNumbersStudioFile: (buffer: Uint8Array, position: string) => Promise<Uint8Array>;
   cropStudioPage: (buffer: Uint8Array, pageIndex: number, x: number, y: number, width: number, height: number) => Promise<Uint8Array>;
   signStudioPage: (buffer: Uint8Array, pageIndex: number, signatureDataUrl: string, x: number, y: number, width: number, height: number) => Promise<Uint8Array>;
+  drawOnStudioPage: (buffer: Uint8Array, pageIndex: number, paths: any[], color?: string, thickness?: number) => Promise<Uint8Array>;
   exportStudioFile: (compressionLevel?: "none" | "low" | "medium" | "high", password?: string, format?: "pdf" | "jpg") => Promise<void>;
   addPdfs: (rawFiles: File[]) => Promise<void>;
   removePdf: (id: string) => void;
@@ -91,6 +98,143 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     ratio?: string;
   } | null>(null);
   const [activeStudioFile, setActiveStudioFile] = useState<Uint8Array | null>(null);
+  const [historyStack, setHistoryStack] = useState<Uint8Array[]>([]);
+  const [futureStack, setFutureStack] = useState<Uint8Array[]>([]);
+
+  const saveToHistory = useCallback((buffer: Uint8Array) => {
+    setHistoryStack((prev) => {
+      const updated = [...prev, buffer];
+      if (updated.length > 10) {
+        return updated.slice(updated.length - 10);
+      }
+      return updated;
+    });
+    setFutureStack([]);
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    setHistoryStack([]);
+    setFutureStack([]);
+  }, []);
+
+  const undoStudioAction = useCallback(() => {
+    if (historyStack.length === 0 || !activeStudioFile) return;
+    const prev = historyStack[historyStack.length - 1];
+    setHistoryStack((old) => old.slice(0, old.length - 1));
+    setFutureStack((old) => {
+      const updated = [...old, activeStudioFile];
+      if (updated.length > 10) {
+        return updated.slice(updated.length - 10);
+      }
+      return updated;
+    });
+    setActiveStudioFile(prev);
+  }, [historyStack, activeStudioFile]);
+
+  const redoStudioAction = useCallback(() => {
+    if (futureStack.length === 0 || !activeStudioFile) return;
+    const next = futureStack[futureStack.length - 1];
+    setFutureStack((old) => old.slice(0, old.length - 1));
+    setHistoryStack((old) => {
+      const updated = [...old, activeStudioFile];
+      if (updated.length > 10) {
+        return updated.slice(updated.length - 10);
+      }
+      return updated;
+    });
+    setActiveStudioFile(next);
+  }, [futureStack, activeStudioFile]);
+
+  const drawOnStudioPage = useCallback(async (
+    buffer: Uint8Array,
+    pageIndex: number,
+    paths: any[],
+    color?: string,
+    thickness?: number
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Applying drawing vector paths...");
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const pages = pdfDoc.getPages();
+      if (pageIndex < 0 || pageIndex >= pages.length) {
+        throw new Error("Invalid page index");
+      }
+      const page = pages[pageIndex];
+      const { width, height } = page.getSize();
+
+      const hexToRgb = (hex: string) => {
+        const cleanHex = hex.replace("#", "");
+        const r = parseInt(cleanHex.substring(0, 2), 16) / 255;
+        const g = parseInt(cleanHex.substring(2, 4), 16) / 255;
+        const b = parseInt(cleanHex.substring(4, 6), 16) / 255;
+        return rgb(r, g, b);
+      };
+
+      const isRichStrokes = paths.length > 0 && "points" in paths[0];
+
+      if (isRichStrokes) {
+        for (const stroke of paths) {
+          const strokeColor = stroke.color || "#000000";
+          const strokeThickness = stroke.thickness || 3;
+          const opacity = strokeColor.toLowerCase() === "#ffff00" ? 0.4 : 1.0;
+          const pdfColor = hexToRgb(strokeColor);
+
+          for (let i = 0; i < stroke.points.length - 1; i++) {
+            const p1 = stroke.points[i];
+            const p2 = stroke.points[i + 1];
+            const startX = p1.x * width;
+            const startY = (1 - p1.y) * height;
+            const endX = p2.x * width;
+            const endY = (1 - p2.y) * height;
+
+            page.drawLine({
+              start: { x: startX, y: startY },
+              end: { x: endX, y: endY },
+              thickness: strokeThickness,
+              color: pdfColor,
+              opacity: opacity,
+            });
+          }
+        }
+      } else {
+        const strokeColor = color || "#000000";
+        const strokeThickness = thickness || 3;
+        const opacity = strokeColor.toLowerCase() === "#ffff00" ? 0.4 : 1.0;
+        const pdfColor = hexToRgb(strokeColor);
+
+        for (const stroke of paths) {
+          for (let i = 0; i < stroke.length - 1; i++) {
+            const p1 = stroke[i];
+            const p2 = stroke[i + 1];
+            const startX = p1.x * width;
+            const startY = (1 - p1.y) * height;
+            const endX = p2.x * width;
+            const endY = (1 - p2.y) * height;
+
+            page.drawLine({
+              start: { x: startX, y: startY },
+              end: { x: endX, y: endY },
+              thickness: strokeThickness,
+              color: pdfColor,
+              opacity: opacity,
+            });
+          }
+        }
+      }
+
+      const modifiedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
+      setActiveStudioFile(modifiedBytes);
+      return modifiedBytes;
+    } catch (error) {
+      console.error("Error drawing on page in studio:", error);
+      toast.error(`Drawing failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [saveToHistory]);
 
   const addPdfs = useCallback(async (rawFiles: File[]) => {
     setIsProcessing(true);
@@ -1268,6 +1412,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       }
 
       const rotatedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(rotatedBytes);
       return rotatedBytes;
     } catch (error) {
@@ -1277,7 +1422,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const watermarkStudioFile = useCallback(async (
     buffer: Uint8Array,
@@ -1342,6 +1487,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       }
 
       const watermarkedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(watermarkedBytes);
       return watermarkedBytes;
     } catch (error) {
@@ -1351,7 +1497,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const deleteStudioPages = useCallback(async (
     buffer: Uint8Array,
@@ -1370,6 +1516,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       }
 
       const modifiedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(modifiedBytes);
       return modifiedBytes;
     } catch (error) {
@@ -1379,7 +1526,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const reorderStudioPages = useCallback(async (
     buffer: Uint8Array,
@@ -1397,6 +1544,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       });
 
       const organizedBytes = await organizedPdf.save();
+      saveToHistory(buffer);
       setActiveStudioFile(organizedBytes);
       return organizedBytes;
     } catch (error) {
@@ -1406,7 +1554,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const addPageNumbersStudioFile = useCallback(async (
     buffer: Uint8Array,
@@ -1463,6 +1611,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       }
 
       const modifiedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(modifiedBytes);
       return modifiedBytes;
     } catch (error) {
@@ -1472,7 +1621,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const cropStudioPage = useCallback(async (
     buffer: Uint8Array,
@@ -1494,6 +1643,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       page.setCropBox(x, y, width, height);
 
       const modifiedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(modifiedBytes);
       return modifiedBytes;
     } catch (error) {
@@ -1503,7 +1653,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const signStudioPage = useCallback(async (
     buffer: Uint8Array,
@@ -1542,6 +1692,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       });
 
       const modifiedBytes = await pdfDoc.save();
+      saveToHistory(buffer);
       setActiveStudioFile(modifiedBytes);
       return modifiedBytes;
     } catch (error) {
@@ -1551,7 +1702,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [saveToHistory]);
 
   const exportStudioFile = useCallback(async (
     compressionLevel?: "none" | "low" | "medium" | "high",
@@ -1629,6 +1780,12 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         processedFile,
         activeStudioFile,
         setActiveStudioFile,
+        historyStack,
+        futureStack,
+        saveToHistory,
+        clearHistory,
+        undoStudioAction,
+        redoStudioAction,
         rotateStudioFile,
         watermarkStudioFile,
         deleteStudioPages,
@@ -1636,6 +1793,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         addPageNumbersStudioFile,
         cropStudioPage,
         signStudioPage,
+        drawOnStudioPage,
         exportStudioFile,
         addPdfs,
         removePdf,

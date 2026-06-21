@@ -8,6 +8,7 @@ import { PDFDocument } from "pdf-lib";
 import { decryptPDF } from "@pdfsmaller/pdf-decrypt";
 import { Reorder } from "framer-motion";
 import { toast } from "sonner";
+import Link from "next/link";
 import {
   Upload,
   FileUp,
@@ -25,11 +26,13 @@ import {
   Crop,
   Signature,
   Check,
-  RotateCcw
+  RotateCcw,
+  Pen,
+  Undo,
+  Redo
 } from "lucide-react";
 
-// Configure local path for pdf.js worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+// Configure local path for pdf.js worker (moved inside the client hydration useEffect)
 
 function trimCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
   const ctx = canvas.getContext("2d");
@@ -88,107 +91,9 @@ function trimCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
   return trimmedCanvas;
 }
 
-interface ThumbnailProps {
-  pdfDoc: pdfjsLib.PDFDocumentProxy;
-  pageNum: number;
-  isActive: boolean;
-  onClick: () => void;
-  onDelete: (e: React.MouseEvent) => void;
-}
-
-function PageThumbnail({ pdfDoc, pageNum, isActive, onClick, onDelete }: ThumbnailProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const renderTaskRef = useRef<any>(null);
-  const [rotation, setRotation] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-
-    const render = async () => {
-      try {
-        const page = await pdfDoc.getPage(pageNum);
-        if (!active) return;
-        setRotation(page.rotate);
-
-        const viewport = page.getViewport({ scale: 0.25, rotation: page.rotate });
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-
-        const context = canvas.getContext("2d");
-        if (!context) return;
-
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-
-        if (renderTaskRef.current) {
-          renderTaskRef.current.cancel();
-        }
-
-        const renderContext = {
-          canvasContext: context,
-          viewport: viewport,
-          canvas: canvas
-        };
-
-        renderTaskRef.current = page.render(renderContext);
-        await renderTaskRef.current.promise;
-      } catch (err: unknown) {
-        const errName = err instanceof Error ? err.name : "";
-        if (errName !== "RenderingCancelledException") {
-          console.error("Error rendering thumbnail page:", err);
-        }
-      }
-    };
-
-    render();
-
-    return () => {
-      active = false;
-      if (renderTaskRef.current) {
-        renderTaskRef.current.cancel();
-      }
-    };
-  }, [pdfDoc, pageNum]);
-
-  return (
-    <div
-      onClick={onClick}
-      className={`group relative rounded-xl p-2 cursor-pointer transition-all duration-200 select-none ${
-        isActive
-          ? "bg-[#007AFF]/15 border border-[#007AFF] shadow-md shadow-[#007AFF]/10"
-          : "bg-zinc-950/40 border border-white/[0.04] hover:bg-zinc-900/60 hover:border-white/[0.12]"
-      }`}
-    >
-      <canvas ref={canvasRef} className="w-full h-24 object-contain rounded bg-[#121214]" />
-      
-      <div className="flex items-center justify-between mt-2 px-1">
-        <span className="text-[10px] font-bold text-zinc-300">
-          Page {pageNum}
-        </span>
-        {rotation > 0 && (
-          <span className="text-[8px] font-mono text-zinc-500">
-            {rotation}°
-          </span>
-        )}
-      </div>
-
-      {/* Delete button shown on hover */}
-      <button
-        onClick={onDelete}
-        className="absolute top-1 right-1 h-5 w-5 rounded-md bg-rose-500/90 hover:bg-rose-600 border border-rose-400/20 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-        title="Delete page"
-      >
-        <Trash2 className="h-3 w-3" />
-      </button>
-    </div>
-  );
-}
-
 interface PreviewProps {
   pdfDoc: pdfjsLib.PDFDocumentProxy;
   pageNum: number;
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
   onSizeCalculated: (sizes: {
     originalWidth: number;
     originalHeight: number;
@@ -196,7 +101,8 @@ interface PreviewProps {
   children?: React.ReactNode;
 }
 
-function PagePreview({ pdfDoc, pageNum, canvasRef, onSizeCalculated, children }: PreviewProps) {
+function PagePreview({ pdfDoc, pageNum, onSizeCalculated, children }: PreviewProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const renderTaskRef = useRef<any>(null);
 
@@ -258,9 +164,94 @@ function PagePreview({ pdfDoc, pageNum, canvasRef, onSizeCalculated, children }:
   return (
     <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
       <div className="relative max-w-full max-h-full">
-        <canvas ref={canvasRef} className="max-w-full max-h-full object-contain shadow-lg block" style={{ width: 'auto', height: 'auto' }} />
+        <canvas ref={canvasRef} className="max-w-full max-h-full object-contain shadow-lg block bg-[#121214] rounded-lg" style={{ width: 'auto', height: 'auto' }} />
         {children}
       </div>
+    </div>
+  );
+}
+
+interface ThumbnailProps {
+  pdfDoc: pdfjsLib.PDFDocumentProxy;
+  pageNum: number;
+  isActive: boolean;
+  onClick: () => void;
+  onDelete: (e: React.MouseEvent) => void;
+}
+
+function PageThumbnail({ pdfDoc, pageNum, isActive, onClick, onDelete }: ThumbnailProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const renderTaskRef = useRef<any>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    const render = async () => {
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        if (!active) return;
+        const viewport = page.getViewport({ scale: 0.25, rotation: page.rotate });
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const context = canvas.getContext("2d");
+        if (!context) return;
+
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+
+        if (renderTaskRef.current) {
+          renderTaskRef.current.cancel();
+        }
+
+        const renderContext = {
+          canvasContext: context,
+          viewport: viewport,
+          canvas: canvas,
+        };
+
+        renderTaskRef.current = page.render(renderContext);
+        await renderTaskRef.current.promise;
+      } catch (err: unknown) {
+        const errName = err instanceof Error ? err.name : "";
+        if (errName !== "RenderingCancelledException") {
+          console.error("Error rendering thumbnail:", err);
+        }
+      }
+    };
+
+    render();
+
+    return () => {
+      active = false;
+      if (renderTaskRef.current) {
+        renderTaskRef.current.cancel();
+      }
+    };
+  }, [pdfDoc, pageNum]);
+
+  return (
+    <div
+      onClick={onClick}
+      className={`relative rounded-xl p-1.5 cursor-pointer border transition-all flex flex-col items-center gap-1 bg-[#121214] select-none group shrink-0 ${
+        isActive
+          ? "border-[#007AFF] ring-1 ring-[#007AFF]/35 bg-[#007AFF]/5"
+          : "border-white/[0.08] hover:border-white/[0.15]"
+      }`}
+    >
+      <div className="relative w-16 h-20 md:w-28 md:h-36 flex items-center justify-center overflow-hidden rounded bg-black/40">
+        <canvas ref={canvasRef} className="max-w-full max-h-full object-contain" />
+      </div>
+      <span className="text-[10px] font-bold text-zinc-400">Page {pageNum}</span>
+      
+      <button
+        type="button"
+        onClick={onDelete}
+        className="absolute top-1 right-1 p-1 rounded-lg bg-black/60 hover:bg-rose-600 border border-white/10 hover:border-rose-500 text-zinc-400 hover:text-white transition-all opacity-0 group-hover:opacity-100"
+      >
+        <Trash2 className="h-3 w-3" />
+      </button>
     </div>
   );
 }
@@ -269,6 +260,12 @@ export default function StudioWorkspace() {
   const {
     activeStudioFile,
     setActiveStudioFile,
+    historyStack,
+    futureStack,
+    saveToHistory,
+    clearHistory,
+    undoStudioAction,
+    redoStudioAction,
     rotateStudioFile,
     watermarkStudioFile,
     deleteStudioPages,
@@ -276,21 +273,41 @@ export default function StudioWorkspace() {
     addPageNumbersStudioFile,
     cropStudioPage,
     signStudioPage,
+    drawOnStudioPage,
     exportStudioFile,
     isProcessing,
     processingStep
   } = usePdf();
 
+  const [isHydrated, setIsHydrated] = useState(false);
+  useEffect(() => {
+    setIsHydrated(true);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  }, []);
+
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [activePageIndex, setActivePageIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState<"rotate" | "watermark" | "pagenum" | "crop" | "sign" | "export">("rotate");
+  const [activeTab, setActiveTab] = useState<"rotate" | "watermark" | "pagenum" | "crop" | "sign" | "export" | "draw">("rotate");
   const [loadingDoc, setLoadingDoc] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
 
   // Drag-and-drop page order
   const [pageOrder, setPageOrder] = useState<number[]>([]);
 
+  // Drag axis (x for mobile horizontal scroll, y for desktop vertical sidebar)
+  const [dragAxis, setDragAxis] = useState<"x" | "y" | undefined>(undefined);
+  useEffect(() => {
+    if (!isHydrated) return;
+    const handleResize = () => {
+      setDragAxis(window.innerWidth < 768 ? "x" : "y");
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [isHydrated]);
+
   // Active editing tool overlay
-  const [activeTool, setActiveTool] = useState<"none" | "crop" | "sign">("none");
+  const [activeTool, setActiveTool] = useState<"none" | "crop" | "sign" | "draw">("none");
 
   // Preview sizing states
   const [pdfOriginalSize, setPdfOriginalSize] = useState({ width: 0, height: 0 });
@@ -308,6 +325,7 @@ export default function StudioWorkspace() {
   const [sigSize, setSigSize] = useState({ width: 0.3, height: 0.15 });
   const [isDraggingSig, setIsDraggingSig] = useState(false);
   const [isResizingSig, setIsResizingSig] = useState(false);
+  const [showSigDrawer, setShowSigDrawer] = useState(false);
 
   // Drawing Pad state
   const [inkColor, setInkColor] = useState("#000000");
@@ -315,7 +333,12 @@ export default function StudioWorkspace() {
   const [hasDrawn, setHasDrawn] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
 
-  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  // Freehand Drawing Tool states
+  const [drawColor, setDrawColor] = useState("#ffff00");
+  const [drawThickness, setDrawThickness] = useState(4);
+  const [pathsByPage, setPathsByPage] = useState<Record<number, { points: { x: number; y: number }[]; color: string; thickness: number; }[]>>({});
+  const [currentStroke, setCurrentStroke] = useState<{ x: number; y: number }[]>([]);
+
   const sigPadCanvasRef = useRef<HTMLCanvasElement>(null);
   const lastPoint = useRef<{ x: number; y: number } | null>(null);
   const dragStart = useRef({ x: 0, y: 0 });
@@ -328,18 +351,18 @@ export default function StudioWorkspace() {
 
   // Load saved signature on mount
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("aeropdf_saved_signature");
-      if (stored) {
-        setTimeout(() => {
-          setSavedSignature(stored);
-        }, 0);
-      }
+    if (!isHydrated) return;
+    const stored = localStorage.getItem("aeropdf_saved_signature");
+    if (stored) {
+      setTimeout(() => {
+        setSavedSignature(stored);
+      }, 0);
     }
-  }, []);
+  }, [isHydrated]);
 
   // Initialize Studio Signature Drawing Canvas size and scaling
   useEffect(() => {
+    if (!isHydrated) return;
     if (activeTab === "sign" && !signaturePng) {
       const canvas = sigPadCanvasRef.current;
       if (!canvas) return;
@@ -361,7 +384,7 @@ export default function StudioWorkspace() {
       const timer = setTimeout(initCanvas, 50);
       return () => clearTimeout(timer);
     }
-  }, [activeTab, signaturePng, lineWidth, inkColor]);
+  }, [activeTab, signaturePng, lineWidth, inkColor, isHydrated]);
 
 
 
@@ -379,6 +402,7 @@ export default function StudioWorkspace() {
 
   // Load pdfjs document whenever the buffer updates
   useEffect(() => {
+    if (!isHydrated) return;
     if (!activeStudioFile) {
       setPdfDoc(null);
       setPageOrder([]);
@@ -409,7 +433,7 @@ export default function StudioWorkspace() {
     return () => {
       active = false;
     };
-  }, [activeStudioFile]);
+  }, [activeStudioFile, isHydrated]);
 
   // Dropzone setup
   const onDrop = useCallback(
@@ -475,6 +499,7 @@ export default function StudioWorkspace() {
             }
           }
 
+          clearHistory();
           setActiveStudioFile(new Uint8Array(buffer));
           setActivePageIndex(0);
           toast.success(`Loaded "${file.name}" into Studio!`);
@@ -483,7 +508,7 @@ export default function StudioWorkspace() {
         }
       }
     },
-    [setActiveStudioFile]
+    [setActiveStudioFile, clearHistory]
   );
 
   const handleAddMoreFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -561,6 +586,7 @@ export default function StudioWorkspace() {
       }
 
       const mergedBytes = await mainPdf.save();
+      saveToHistory(activeStudioFile);
       setActiveStudioFile(mergedBytes);
       toast.success("Successfully appended pages!", { id: toastId });
     } catch (error) {
@@ -587,6 +613,18 @@ export default function StudioWorkspace() {
       const page = await pdfDoc.getPage(activePageIndex + 1);
       const targetAngle = (page.rotate + 90) % 360;
       await rotateStudioFile(activeStudioFile, { [activePageIndex]: targetAngle });
+    } catch (error) {
+      console.error("Error rotating page:", error);
+    }
+  };
+
+  const handleRotateSpecificPage = async (pageIdx: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!activeStudioFile || !pdfDoc) return;
+    try {
+      const page = await pdfDoc.getPage(pageIdx + 1);
+      const targetAngle = (page.rotate + 90) % 360;
+      await rotateStudioFile(activeStudioFile, { [pageIdx]: targetAngle });
     } catch (error) {
       console.error("Error rotating page:", error);
     }
@@ -1015,15 +1053,165 @@ export default function StudioWorkspace() {
     img.src = savedDataUrl;
   };
 
+  const handlePointerDownDraw = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+
+    setCurrentStroke([{ x, y }]);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMoveDraw = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (currentStroke.length === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+
+    const clampedX = Math.max(0, Math.min(x, 1));
+    const clampedY = Math.max(0, Math.min(y, 1));
+
+    setCurrentStroke((prev) => [...prev, { x: clampedX, y: clampedY }]);
+  };
+
+  const handlePointerUpDraw = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (currentStroke.length > 0) {
+      setPathsByPage((prev) => {
+        const pagePaths = prev[activePageIndex] || [];
+        return {
+          ...prev,
+          [activePageIndex]: [
+            ...pagePaths,
+            { points: currentStroke, color: drawColor, thickness: drawThickness }
+          ]
+        };
+      });
+      setCurrentStroke([]);
+    }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handleUndoLastStroke = () => {
+    setPathsByPage((prev) => {
+      const pagePaths = prev[activePageIndex] || [];
+      if (pagePaths.length === 0) return prev;
+      return {
+        ...prev,
+        [activePageIndex]: pagePaths.slice(0, pagePaths.length - 1)
+      };
+    });
+  };
+
+  const handleClearDrawing = () => {
+    setPathsByPage((prev) => {
+      const updated = { ...prev };
+      delete updated[activePageIndex];
+      return updated;
+    });
+  };
+
+  const handleDrawExecute = async () => {
+    if (!activeStudioFile) return;
+    const pageStrokes = pathsByPage[activePageIndex] || [];
+    if (pageStrokes.length === 0) {
+      toast.error("No drawings to confirm on this page.");
+      return;
+    }
+
+    const toastId = toast.loading("Confirming drawing vector paths...");
+    try {
+      await drawOnStudioPage(activeStudioFile, activePageIndex, pageStrokes);
+      setPathsByPage((prev) => {
+        const updated = { ...prev };
+        delete updated[activePageIndex];
+        return updated;
+      });
+      setActiveTool("none");
+      toast.success("Drawing permanently added to page!", { id: toastId });
+    } catch (error) {
+      console.error("Error drawing on page in studio:", error);
+      toast.error("Failed to apply drawing.", { id: toastId });
+    }
+  };
+
+  // Keyboard Shortcuts useEffect
+  useEffect(() => {
+    if (!isHydrated) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isTyping = activeEl && (
+        activeEl.tagName === "INPUT" ||
+        activeEl.tagName === "TEXTAREA" ||
+        activeEl.hasAttribute("contenteditable")
+      );
+
+      if (isTyping) {
+        return;
+      }
+
+      // Ctrl + Z
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoStudioAction();
+      }
+      // Ctrl + Y or Cmd + Shift + Z
+      else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+        e.preventDefault();
+        redoStudioAction();
+      }
+      // Delete or Backspace
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        if (pdfDoc && activeStudioFile) {
+          e.preventDefault();
+          const dummyEvent = {
+            stopPropagation: () => {}
+          } as unknown as React.MouseEvent;
+          handleDeletePage(activePageIndex, dummyEvent);
+        }
+      }
+      // Navigate pages
+      else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+        if (pdfDoc && activePageIndex > 0) {
+          e.preventDefault();
+          setActivePageIndex((prev) => prev - 1);
+        }
+      }
+      else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        if (pdfDoc && activePageIndex < pdfDoc.numPages - 1) {
+          e.preventDefault();
+          setActivePageIndex((prev) => prev + 1);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [undoStudioAction, redoStudioAction, activePageIndex, activeStudioFile, pdfDoc, isHydrated]);
+
   const handleExport = async () => {
     await exportStudioFile(compression, password, exportFormat);
   };
 
   const handleClear = () => {
+    clearHistory();
     setActiveStudioFile(null);
     setPdfDoc(null);
     setActivePageIndex(0);
   };
+
+  if (!isHydrated) {
+    return (
+      <div className="py-20 flex flex-col items-center justify-center text-center bg-zinc-900/10 border border-[#ffffff15] rounded-3xl backdrop-blur-md">
+        <div className="h-10 w-10 rounded-full border-2 border-[#007AFF]/20 border-t-[#007AFF] animate-spin mb-4"></div>
+        <p className="text-zinc-400 text-xs font-medium">Initializing Studio engine...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full">
@@ -1031,7 +1219,7 @@ export default function StudioWorkspace() {
       {!activeStudioFile && !isProcessing && (
         <div
           {...getRootProps()}
-          className={`border-2 border-dashed rounded-3xl p-10 sm:p-16 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer ${
+          className={`border-2 border-dashed rounded-3xl p-10 sm:p-16 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer min-h-[60vh] w-full ${
             isDragActive
               ? "border-[#007AFF] bg-[#007AFF]/5"
               : "border-[#ffffff15] hover:border-[#ffffff30] hover:bg-white/[0.01]"
@@ -1073,50 +1261,38 @@ export default function StudioWorkspace() {
         </div>
       )}
 
-      {/* 3. 3-Panel Studio Layout */}
+      {/* 3. Redesigned Studio Layout */}
       {activeStudioFile && pdfDoc && !isProcessing && !loadingDoc && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[72vh] min-h-[550px] animate-fade-in">
+        <div className="flex flex-col h-[calc(100vh-theme(spacing.24))] w-full gap-2 overflow-hidden">
           
-          {/* Panel A: Left Sidebar (Thumbnails) */}
-          <div className="lg:col-span-3 flex flex-col bg-zinc-900/20 border border-white/[0.08] rounded-3xl backdrop-blur-sm overflow-hidden h-full">
-            <div className="p-4 border-b border-white/[0.08] bg-zinc-950/20 flex justify-between items-center">
-              <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
-                Pages ({pdfDoc.numPages})
-              </span>
+          {/* Main Top Toolbar */}
+          <div className="flex items-center justify-between bg-white/5 backdrop-blur-md rounded-xl p-3 shrink-0">
+            {/* Left: Brand Logo / Home link */}
+            <div className="flex items-center gap-3">
+              <Link href="/" className="flex items-center gap-2 group">
+                <div className="h-8 w-8 rounded-lg bg-gradient-to-tr from-[#007AFF] to-[#00C6FF] flex items-center justify-center shadow-lg shadow-[#007AFF]/25">
+                  <FileText className="h-4.5 w-4.5 text-white" />
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-bold text-sm tracking-tight text-white">
+                    AeroPDF
+                  </span>
+                  <span className="text-[9px] font-bold text-[#007AFF] tracking-wider uppercase bg-[#007AFF]/10 px-1.5 py-0.5 rounded border border-[#007AFF]/25">
+                    Studio
+                  </span>
+                </div>
+              </Link>
+              
+              <div className="h-4 w-[1px] bg-white/10 hidden sm:block" />
+              
               <button
+                type="button"
                 onClick={handleClear}
-                className="text-[10px] text-zinc-450 hover:text-white bg-zinc-900/60 px-2 py-1 rounded border border-white/[0.08] transition-colors"
+                className="text-[10px] text-zinc-400 hover:text-white bg-zinc-900/60 px-2 py-1 rounded-lg border border-white/[0.08] transition-colors"
               >
-                Clear
+                Reset
               </button>
-            </div>
-            
-            <Reorder.Group
-              axis="y"
-              values={pageOrder}
-              onReorder={setPageOrder}
-              className="flex-1 overflow-y-auto p-4 space-y-3 list-none"
-            >
-              {pageOrder.map((pageIdx) => (
-                <Reorder.Item
-                  key={pageIdx}
-                  value={pageIdx}
-                  onDragEnd={handleReorderEnd}
-                  className="list-none cursor-grab active:cursor-grabbing"
-                >
-                  <PageThumbnail
-                    pdfDoc={pdfDoc}
-                    pageNum={pageIdx + 1}
-                    isActive={activePageIndex === pageIdx}
-                    onClick={() => setActivePageIndex(pageIdx)}
-                    onDelete={(e) => handleDeletePage(pageIdx, e)}
-                  />
-                </Reorder.Item>
-              ))}
-            </Reorder.Group>
 
-            {/* Add More Files Button */}
-            <div className="p-4 border-t border-white/[0.08] bg-zinc-950/20">
               <input
                 type="file"
                 ref={fileInputRef}
@@ -1126,708 +1302,869 @@ export default function StudioWorkspace() {
                 className="hidden"
               />
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full py-2 rounded-xl bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all"
+                className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 text-[10px] font-semibold text-white flex items-center gap-1 transition-all"
               >
-                <Upload className="h-3.5 w-3.5 text-[#007AFF]" />
-                Add PDF
+                <Upload className="h-3 w-3 text-[#007AFF]" />
+                Append PDF
+              </button>
+            </div>
+
+            {/* Center: Tool selector buttons */}
+            <div className="flex items-center bg-zinc-950/40 p-1 rounded-xl border border-white/[0.04] gap-1 overflow-x-auto max-w-full md:max-w-none hide-scrollbar">
+              {[
+                { id: "rotate", label: "Rotate", icon: RotateCw, tool: "none" },
+                { id: "crop", label: "Crop", icon: Crop, tool: "crop" },
+                { id: "watermark", label: "Watermark", icon: Type, tool: "none" },
+                { id: "sign", label: "Sign", icon: Signature, tool: "none" },
+                { id: "pagenum", label: "Numbers", icon: Hash, tool: "none" },
+                { id: "draw", label: "Draw", icon: Pen, tool: "draw" }
+              ].map(({ id, label, icon: Icon, tool }) => {
+                const isActive = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => {
+                      setActiveTab(id as any);
+                      setActiveTool(tool as any);
+                      if (id !== "sign") {
+                        setShowSigDrawer(false);
+                      }
+                    }}
+                    className={`py-1 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                      isActive
+                        ? "bg-zinc-900 text-white shadow border border-white/5"
+                        : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="hidden md:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right: Undo/Redo & Settings & Export */}
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 bg-zinc-950/40 p-1 rounded-xl border border-white/[0.04]">
+                <button
+                  type="button"
+                  onClick={undoStudioAction}
+                  disabled={historyStack.length === 0}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900/60 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400 transition-all flex items-center justify-center"
+                  title="Undo (Ctrl+Z)"
+                >
+                  <Undo className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={redoStudioAction}
+                  disabled={futureStack.length === 0}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900/60 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400 transition-all flex items-center justify-center"
+                  title="Redo (Ctrl+Y)"
+                >
+                  <Redo className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              
+              <button
+                type="button"
+                onClick={() => setShowExportModal(true)}
+                className="px-4 py-2 rounded-xl bg-[#007AFF] text-white font-bold text-xs hover:bg-[#0066d6] transition-all shadow-md shadow-[#007AFF]/25 flex items-center gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Export</span>
               </button>
             </div>
           </div>
 
-          {/* Panel B: Center Stage (Live Preview) */}
-          <div className="lg:col-span-6 flex flex-col justify-between items-center bg-zinc-900/10 border border-white/[0.08] rounded-3xl backdrop-blur-sm p-4 h-full relative">
-            <div className="w-full flex justify-between items-center mb-3">
-              <span className="text-xs font-bold text-zinc-400 flex items-center gap-1.5">
-                <Eye className="h-3.5 w-3.5" /> Previewing Page {activePageIndex + 1}
-              </span>
-              <span className="text-[10px] font-mono text-zinc-500">
-                In-Memory Workspace
-              </span>
-            </div>
-
-            {activeTool === "crop" && (
-              <div className="w-full flex items-center justify-between bg-amber-500/10 border border-amber-500/20 px-4 py-2 rounded-xl mb-3 animate-fade-in">
-                <span className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
-                  <Crop className="h-3.5 w-3.5 animate-pulse" /> Crop box active on Page {activePageIndex + 1}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setActiveTool("none")}
-                    className="text-[10px] text-zinc-300 hover:text-white bg-zinc-900/60 px-2.5 py-1 rounded border border-white/[0.08] transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleCropExecute}
-                    className="text-[10px] text-white bg-amber-650 hover:bg-amber-550 px-3 py-1 rounded font-semibold transition-all shadow-md shadow-amber-600/20"
-                  >
-                    Confirm Crop
-                  </button>
-                </div>
+          {/* Sleek Secondary Options Bar */}
+          <div className="w-full p-2 bg-white/5 rounded-xl flex gap-4 items-center overflow-x-auto shrink-0">
+            {activeTab === "rotate" && (
+              <div className="flex items-center gap-4 py-1">
+                <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Rotate Options:</span>
+                <button
+                  type="button"
+                  onClick={() => handleRotateSpecificPage(activePageIndex)}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] hover:border-white/[0.15] font-semibold text-white flex items-center gap-1.5 transition-all"
+                >
+                  <RotateCw className="h-3 w-3 text-fuchsia-400" />
+                  Rotate Active Page (Page {activePageIndex + 1})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRotateAll}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] hover:border-white/[0.15] font-semibold text-white flex items-center gap-1.5 transition-all"
+                >
+                  <RotateCw className="h-3 w-3 text-violet-400" />
+                  Rotate All Pages
+                </button>
               </div>
             )}
 
-            {activeTool === "sign" && signaturePng && (
-              <div className="w-full flex items-center justify-between bg-emerald-500/10 border border-emerald-500/20 px-4 py-2 rounded-xl mb-3 animate-fade-in">
-                <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
-                  <Signature className="h-3.5 w-3.5 animate-pulse" /> Signature placement active on Page {activePageIndex + 1}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      setActiveTool("none");
-                      setSignaturePng(null);
-                    }}
-                    className="text-[10px] text-zinc-300 hover:text-white bg-zinc-900/60 px-2.5 py-1 rounded border border-white/[0.08] transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSignExecute}
-                    className="text-[10px] text-white bg-emerald-650 hover:bg-emerald-550 px-3 py-1 rounded font-semibold transition-all shadow-md shadow-emerald-650/20"
-                  >
-                    Confirm Signature Stamping
-                  </button>
+            {activeTab === "crop" && (
+              <div className="flex items-center w-full justify-between py-1">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Crop Options:</span>
+                  <div className="flex items-center gap-2 bg-zinc-950/40 px-3 py-1 rounded-lg border border-white/[0.04]">
+                    <span className="text-[10px] text-zinc-400">Enable Crop Box</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(activeTool === "crop" ? "none" : "crop")}
+                      className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition-colors duration-200 focus:outline-none ${
+                        activeTool === "crop" ? "bg-[#007AFF]" : "bg-zinc-800"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform duration-200 ${
+                          activeTool === "crop" ? "translate-x-4" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
-
-            <div className="flex-1 w-full flex items-center justify-center p-4 bg-zinc-950/40 rounded-2xl border border-white/[0.04] shadow-inner overflow-hidden">
-              <PagePreview
-                pdfDoc={pdfDoc}
-                pageNum={activePageIndex + 1}
-                canvasRef={previewCanvasRef}
-                onSizeCalculated={(sizes) => {
-                  setPdfOriginalSize({ width: sizes.originalWidth, height: sizes.originalHeight });
-                }}
-              >
-                {/* 1. Crop Overlay Box */}
                 {activeTool === "crop" && (
-                  <>
-                    {/* Darkened Outer Backdrops */}
-                    <div
-                      className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
-                      style={{ left: 0, top: 0, width: "100%", height: `${cropBox.y * 100}%` }}
-                    />
-                    <div
-                      className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
-                      style={{
-                        left: 0,
-                        top: `${(cropBox.y + cropBox.height) * 100}%`,
-                        width: "100%",
-                        height: `${(1 - cropBox.y - cropBox.height) * 100}%`
-                      }}
-                    />
-                    <div
-                      className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
-                      style={{
-                        left: 0,
-                        top: `${cropBox.y * 100}%`,
-                        width: `${cropBox.x * 100}%`,
-                        height: `${cropBox.height * 100}%`
-                      }}
-                    />
-                    <div
-                      className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
-                      style={{
-                        left: `${(cropBox.x + cropBox.width) * 100}%`,
-                        top: `${cropBox.y * 100}%`,
-                        width: `${(1 - cropBox.x - cropBox.width) * 100}%`,
-                        height: `${cropBox.height * 100}%`
-                      }}
-                    />
-
-                    {/* Draggable and Resizable Crop Box Selection */}
-                    <div
-                      onPointerDown={handlePointerDownBoxDrag}
-                      onPointerMove={handlePointerMoveBoxDrag}
-                      onPointerUp={handlePointerUpBoxDrag}
-                      className="absolute border-2 border-[#007AFF] cursor-move select-none animate-fade-in"
-                      style={{
-                        left: `${cropBox.x * 100}%`,
-                        top: `${cropBox.y * 100}%`,
-                        width: `${cropBox.width * 100}%`,
-                        height: `${cropBox.height * 100}%`,
-                        touchAction: "none"
-                      }}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool("none")}
+                      className="text-[10px] text-zinc-350 hover:text-white bg-zinc-900/60 px-2.5 py-1 rounded border border-white/[0.08] transition-colors"
                     >
-                      {/* Grid Overlay Lines */}
-                      <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none opacity-40">
-                        <div className="border-r border-b border-white/20" />
-                        <div className="border-r border-b border-white/20" />
-                        <div className="border-b border-white/20" />
-                        <div className="border-r border-b border-white/20" />
-                        <div className="border-r border-b border-white/20" />
-                        <div className="border-b border-white/20" />
-                        <div className="border-r border-white/20" />
-                        <div className="border-r border-white/20" />
-                        <div className="pointer-events-none" />
-                      </div>
-
-                      {/* Resizing Corners */}
-                      <div
-                        onPointerDown={(e) => handlePointerDownBoxResize(e, "tl")}
-                        onPointerMove={handlePointerMoveBoxResize}
-                        onPointerUp={handlePointerUpBoxResize}
-                        className="resize-handle absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform"
-                        style={{ touchAction: "none" }}
-                      />
-                      <div
-                        onPointerDown={(e) => handlePointerDownBoxResize(e, "tr")}
-                        onPointerMove={handlePointerMoveBoxResize}
-                        onPointerUp={handlePointerUpBoxResize}
-                        className="resize-handle absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform"
-                        style={{ touchAction: "none" }}
-                      />
-                      <div
-                        onPointerDown={(e) => handlePointerDownBoxResize(e, "bl")}
-                        onPointerMove={handlePointerMoveBoxResize}
-                        onPointerUp={handlePointerUpBoxResize}
-                        className="resize-handle absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform"
-                        style={{ touchAction: "none" }}
-                      />
-                      <div
-                        onPointerDown={(e) => handlePointerDownBoxResize(e, "br")}
-                        onPointerMove={handlePointerMoveBoxResize}
-                        onPointerUp={handlePointerUpBoxResize}
-                        className="resize-handle absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform"
-                        style={{ touchAction: "none" }}
-                      />
-                    </div>
-                  </>
-                )}
-
-                {/* 2. Signature Overlay Box */}
-                {activeTool === "sign" && signaturePng && (
-                  <div
-                    onPointerDown={handlePointerDownSigDrag}
-                    onPointerMove={handlePointerMoveSigDrag}
-                    onPointerUp={handlePointerUpSigDrag}
-                    className="absolute border-2 border-dashed border-[#007AFF] cursor-move group/box rounded bg-[#007AFF]/5 backdrop-blur-[0.5px] select-none animate-fade-in"
-                    style={{
-                      left: `${sigPosition.x * 100}%`,
-                      top: `${sigPosition.y * 100}%`,
-                      width: `${sigSize.width * 100}%`,
-                      height: `${sigSize.height * 100}%`,
-                      touchAction: "none"
-                    }}
-                  >
-                    <img
-                      src={signaturePng}
-                      alt="Drawing"
-                      className="w-full h-full object-contain pointer-events-none select-none"
-                      draggable={false}
-                    />
-
-                    {/* Resize handle at bottom-right corner */}
-                    <div
-                      onPointerDown={handlePointerDownSigResize}
-                      onPointerMove={handlePointerMoveSigResize}
-                      onPointerUp={handlePointerUpSigResize}
-                      className="resize-handle absolute bottom-[-6px] right-[-6px] w-4.5 h-4.5 bg-[#007AFF] border border-white rounded-full cursor-se-resize shadow-md flex items-center justify-center hover:scale-110 transition-transform"
-                      style={{ touchAction: "none" }}
-                    />
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCropExecute}
+                      className="text-[10px] text-white bg-amber-600 hover:bg-amber-500 px-3 py-1 rounded font-semibold transition-all shadow-md shadow-amber-600/20 flex items-center gap-1"
+                    >
+                      <Crop className="h-3 w-3" />
+                      Confirm Crop
+                    </button>
                   </div>
                 )}
-              </PagePreview>
-            </div>
+              </div>
+            )}
 
-            <div className="mt-3 text-xs text-zinc-400 flex items-center gap-1">
-              <FileText className="h-3.5 w-3.5 text-[#00C6FF]" />
-              Modified bytes are stored automatically in temporary memory.
-            </div>
-          </div>
-          {/* Panel C: Right Panel (The Toolkit) */}
-          <div className="lg:col-span-3 flex flex-col justify-between bg-zinc-900/20 border border-white/[0.08] rounded-3xl backdrop-blur-sm p-4 h-full">
-            <div className="flex-1 overflow-y-auto space-y-5">
-              
-              {/* Tab Selector Header */}
-              <div className="grid grid-cols-3 bg-zinc-950/40 p-1 rounded-xl border border-white/[0.04] gap-1">
+            {activeTab === "watermark" && (
+              <div className="flex items-center w-full justify-between py-1">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Watermark:</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Text</span>
+                    <input
+                      type="text"
+                      value={watermarkText}
+                      onChange={(e) => setWatermarkText(e.target.value)}
+                      placeholder="CONFIDENTIAL"
+                      className="bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-lg px-2.5 py-1 text-xs text-white placeholder-zinc-650 outline-none w-40"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Position</span>
+                    <select
+                      value={watermarkPos}
+                      onChange={(e) => setWatermarkPos(e.target.value)}
+                      className="bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-lg px-2.5 py-1 text-xs text-white outline-none"
+                    >
+                      <option value="center">Center (45° Rotate)</option>
+                      <option value="top-left">Top Left</option>
+                      <option value="top-right">Top Right</option>
+                      <option value="bottom-left">Bottom Left</option>
+                      <option value="bottom-right">Bottom Right</option>
+                    </select>
+                  </div>
+                </div>
                 <button
-                  onClick={() => {
-                    setActiveTab("rotate");
-                    setActiveTool("none");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "rotate"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
+                  type="button"
+                  onClick={handleApplyWatermark}
+                  className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/35 font-semibold text-white flex items-center gap-1.5 transition-all text-[11px]"
                 >
-                  <RotateCw className="h-3 w-3" /> Rotate
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("crop");
-                    setActiveTool("crop");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "crop"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Crop className="h-3 w-3" /> Crop
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("watermark");
-                    setActiveTool("none");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "watermark"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Type className="h-3 w-3" /> Water
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("sign");
-                    setActiveTool("none");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "sign"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Signature className="h-3 w-3" /> Sign
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("pagenum");
-                    setActiveTool("none");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "pagenum"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Hash className="h-3 w-3" /> Numbers
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("export");
-                    setActiveTool("none");
-                  }}
-                  className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 transition-all ${
-                    activeTab === "export"
-                      ? "bg-zinc-900 text-white shadow border border-white/5"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Settings className="h-3 w-3" /> Settings
+                  <Type className="h-3 w-3 text-cyan-400" />
+                  Apply Watermark
                 </button>
               </div>
+            )}
 
-              {/* Tab 1: Rotate Controls */}
-              {activeTab === "rotate" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Rotate Page</h4>
-                    <p className="text-[11px] text-zinc-450">Apply 90-degree rotations in-memory.</p>
-                  </div>
+            {activeTab === "sign" && (
+              <div className="flex items-center w-full justify-between py-1">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Signature:</span>
                   
-                  <div className="space-y-3">
-                    <button
-                      onClick={handleRotateCurrent}
-                      className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] hover:border-white/[0.15] text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all"
-                    >
-                      <RotateCw className="h-3.5 w-3.5 text-fuchsia-400" />
-                      Rotate Current Page (Page {activePageIndex + 1})
-                    </button>
-                    <button
-                      onClick={handleRotateAll}
-                      className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] hover:border-white/[0.15] text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all"
-                    >
-                      <RotateCw className="h-3.5 w-3.5 text-violet-400" />
-                      Rotate All Pages
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 1.5: Crop Controls */}
-              {activeTab === "crop" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Crop PDF Page</h4>
-                    <p className="text-[11px] text-zinc-450">Define crop margins on the preview canvas.</p>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="bg-zinc-950/40 p-3 rounded-xl border border-white/[0.04] space-y-2">
-                      <div className="flex justify-between items-center text-[10px] text-zinc-400">
-                        <span>Enable Crop Box Overlay</span>
-                        <button
-                          onClick={() => setActiveTool(activeTool === "crop" ? "none" : "crop")}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors duration-200 focus:outline-none ${
-                            activeTool === "crop" ? "bg-[#007AFF]" : "bg-zinc-800"
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${
-                              activeTool === "crop" ? "translate-x-4.5" : "translate-x-1"
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    </div>
-
-                    {activeTool === "crop" && (
-                      <button
-                        onClick={handleCropExecute}
-                        className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 border border-amber-400/20 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-600/20"
-                      >
-                        <Crop className="h-3.5 w-3.5" />
-                        Confirm Crop
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 2: Watermark Controls */}
-              {activeTab === "watermark" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Stamp Watermark</h4>
-                    <p className="text-[11px] text-zinc-450">Stamp custom text labels across pages.</p>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Watermark Text
-                      </label>
-                      <input
-                        type="text"
-                        value={watermarkText}
-                        onChange={(e) => setWatermarkText(e.target.value)}
-                        placeholder="CONFIDENTIAL"
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] focus:ring-1 focus:ring-[#007AFF] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 outline-none transition-colors"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Layout Position
-                      </label>
-                      <select
-                        value={watermarkPos}
-                        onChange={(e) => setWatermarkPos(e.target.value)}
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors"
-                      >
-                        <option value="center">Center (45° Rotate)</option>
-                        <option value="top-left">Top Left</option>
-                        <option value="top-right">Top Right</option>
-                        <option value="bottom-left">Bottom Left</option>
-                        <option value="bottom-right">Bottom Right</option>
-                      </select>
-                    </div>
-
-                    <button
-                      onClick={handleApplyWatermark}
-                      className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all"
-                    >
-                      <Type className="h-3.5 w-3.5 text-cyan-400" />
-                      Apply Text Watermark
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 2.2: Sign Controls */}
-              {activeTab === "sign" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Sign PDF Page</h4>
-                    <p className="text-[11px] text-zinc-450">Draw a signature and place it on the canvas.</p>
-                  </div>
-
                   {!signaturePng ? (
-                    <div className="space-y-3">
-                      {/* Saved Signature Section */}
+                    <div className="flex items-center gap-3 relative">
                       {savedSignature && (
-                        <div className="p-3 rounded-2xl bg-zinc-950/40 border border-white/5 flex flex-col items-center gap-3">
-                          <div className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wider">
-                            Saved Signature
-                          </div>
-                          <div className="bg-white/95 rounded-xl p-1.5 h-16 w-full flex items-center justify-center border border-white/10 shadow-inner relative overflow-hidden">
-                            <img
-                              src={savedSignature}
-                              alt="Saved Signature"
-                              className="h-full max-w-full object-contain"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              applySavedSignature(savedSignature);
-                              setActiveTool("sign");
-                            }}
-                            className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-650/20"
-                          >
-                            <Check className="h-3.5 w-3.5" /> Place Saved Signature
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applySavedSignature(savedSignature);
+                            setActiveTool("sign");
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 shadow-md shadow-emerald-650/20"
+                        >
+                          <Check className="h-3.5 w-3.5" /> Place Saved Signature
+                        </button>
                       )}
 
-                      {/* Canvas drawing container */}
-                      <div className="bg-white rounded-2xl p-2 border border-white/10 shadow-inner relative">
-                        <canvas
-                          ref={sigPadCanvasRef}
-                          className="w-full h-32 bg-white rounded-xl cursor-crosshair touch-none"
-                          onPointerDown={startDrawing}
-                          onPointerMove={draw}
-                          onPointerUp={stopDrawing}
-                        />
-                        {!hasDrawn && (
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
-                            <span className="text-zinc-400 text-[10px] font-medium bg-zinc-100 px-2 py-0.5 rounded-full border border-zinc-200 shadow-sm animate-pulse">
-                              Draw here
-                            </span>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSigDrawer(!showSigDrawer)}
+                          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold text-white flex items-center gap-1.5 transition-all"
+                        >
+                          <Pen className="h-3.5 w-3.5 text-[#00C6FF]" /> Draw New Signature
+                        </button>
+                        
+                        {showSigDrawer && (
+                          <div className="absolute left-0 top-full mt-2 z-50 bg-[#121214] border border-white/10 p-3 rounded-2xl shadow-xl w-64 animate-fade-in text-[10px]">
+                            <div className="space-y-3">
+                              <div className="bg-white rounded-xl p-1 border border-white/5 relative">
+                                <canvas
+                                  ref={sigPadCanvasRef}
+                                  className="w-full h-24 bg-white rounded-lg cursor-crosshair touch-none"
+                                  onPointerDown={startDrawing}
+                                  onPointerMove={draw}
+                                  onPointerUp={stopDrawing}
+                                />
+                                {!hasDrawn && (
+                                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
+                                    <span className="text-zinc-400 text-[9px] font-medium bg-zinc-100 px-1.5 py-0.5 rounded-full border border-zinc-200 shadow-sm animate-pulse">
+                                      Draw here
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-between">
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setInkColor("#000000")}
+                                    className={`h-4.5 w-4.5 rounded-full border flex items-center justify-center transition-all ${
+                                      inkColor === "#000000"
+                                        ? "border-emerald-400 scale-110"
+                                        : "border-white/10 hover:scale-105"
+                                    }`}
+                                    style={{ backgroundColor: "#000000" }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setInkColor("#0052cc")}
+                                    className={`h-4.5 w-4.5 rounded-full border flex items-center justify-center transition-all ${
+                                      inkColor === "#0052cc"
+                                        ? "border-emerald-400 scale-110"
+                                        : "border-white/10 hover:scale-105"
+                                    }`}
+                                    style={{ backgroundColor: "#0052cc" }}
+                                  />
+                                </div>
+
+                                <div className="flex items-center gap-1 bg-zinc-950/40 p-0.5 rounded-md border border-white/5 text-[9px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => setLineWidth(2)}
+                                    className={`px-1 rounded ${lineWidth === 2 ? "bg-zinc-800 text-white" : "text-zinc-450"}`}
+                                  >
+                                    Fine
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setLineWidth(3.5)}
+                                    className={`px-1 rounded ${lineWidth === 3.5 ? "bg-zinc-800 text-white" : "text-zinc-450"}`}
+                                  >
+                                    Med
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={clearCanvas}
+                                  disabled={!hasDrawn}
+                                  className="flex-1 py-1.5 rounded-lg bg-zinc-900/40 text-white text-[10px] border border-white/[0.08] hover:bg-zinc-900/60 disabled:opacity-40"
+                                >
+                                  Clear
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    saveSignature();
+                                    setActiveTool("sign");
+                                    setShowSigDrawer(false);
+                                  }}
+                                  disabled={!hasDrawn}
+                                  className="flex-1 py-1.5 rounded-lg bg-[#007AFF] text-white text-[10px] font-semibold disabled:opacity-50"
+                                >
+                                  Place
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         )}
                       </div>
-
-                      {/* Controls Row */}
-                      <div className="flex items-center justify-between">
-                        {/* Ink Colors selection */}
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setInkColor("#000000")}
-                            className={`h-5 w-5 rounded-full border flex items-center justify-center transition-all ${
-                              inkColor === "#000000"
-                                ? "border-emerald-400 scale-115 ring-2 ring-emerald-500/20"
-                                : "border-white/10 hover:scale-105"
-                            }`}
-                            style={{ backgroundColor: "#000000" }}
-                            title="Black Ink"
-                          >
-                            {inkColor === "#000000" && <Check className="h-2.5 w-2.5 text-white" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setInkColor("#0052cc")}
-                            className={`h-5 w-5 rounded-full border flex items-center justify-center transition-all ${
-                              inkColor === "#0052cc"
-                                ? "border-emerald-400 scale-115 ring-2 ring-emerald-500/20"
-                                : "border-white/10 hover:scale-105"
-                            }`}
-                            style={{ backgroundColor: "#0052cc" }}
-                            title="Blue Ink"
-                          >
-                            {inkColor === "#0052cc" && <Check className="h-2.5 w-2.5 text-white" />}
-                          </button>
-                        </div>
-
-                        {/* Pen thickness selection */}
-                        <div className="flex items-center gap-1 bg-zinc-950/40 p-0.5 rounded-lg border border-white/5">
-                          <button
-                            type="button"
-                            onClick={() => setLineWidth(2)}
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-semibold transition-all ${
-                              lineWidth === 2 ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-zinc-200"
-                            }`}
-                          >
-                            Fine
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLineWidth(3.5)}
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-semibold transition-all ${
-                              lineWidth === 3.5 ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-zinc-200"
-                            }`}
-                          >
-                            Med
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLineWidth(5)}
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-semibold transition-all ${
-                              lineWidth === 5 ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-zinc-200"
-                            }`}
-                          >
-                            Thick
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Action buttons */}
-                      <div className="flex gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={clearCanvas}
-                          disabled={!hasDrawn}
-                          className="flex-1 py-2 rounded-xl bg-zinc-900/40 text-white font-medium text-xs border border-white/[0.08] hover:bg-zinc-900/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1"
-                        >
-                          <RotateCcw className="h-3 w-3" /> Clear
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            saveSignature();
-                            setActiveTool("sign");
-                          }}
-                          disabled={!hasDrawn}
-                          className="flex-1 py-2 rounded-xl bg-[#007AFF] text-white font-semibold text-xs hover:bg-[#0066d6] transition-all shadow-lg shadow-[#007AFF]/25 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1"
-                        >
-                          Place Signature
-                        </button>
-                      </div>
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      <div className="p-3 rounded-2xl bg-zinc-950/40 border border-white/5 space-y-3">
-                        <div className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wider text-center">
-                          Active Signature Overlay
-                        </div>
-                        <div className="bg-white/95 rounded-xl p-1.5 h-16 w-full flex items-center justify-center border border-white/10 shadow-inner relative overflow-hidden">
-                          <img
-                            src={signaturePng}
-                            alt="Active Signature"
-                            className="h-full max-w-full object-contain"
-                          />
-                        </div>
-                        <button
-                          onClick={() => {
-                            setSignaturePng(null);
-                            setHasDrawn(false);
-                            setActiveTool("none");
-                          }}
-                          className="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition-all"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5 text-zinc-400" /> Redraw Signature
-                        </button>
+                    <div className="flex items-center gap-3">
+                      <div className="bg-white/95 rounded-lg p-1 h-8 w-24 flex items-center justify-center border border-white/10 relative overflow-hidden">
+                        <img
+                          src={signaturePng}
+                          alt="Active Signature"
+                          className="h-full max-w-full object-contain"
+                        />
                       </div>
-
-                      {activeTool === "sign" && (
-                        <button
-                          onClick={handleSignExecute}
-                          className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/20 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-650/20"
-                        >
-                          <Signature className="h-3.5 w-3.5" />
-                          Confirm Signature Stamping
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSignaturePng(null);
+                          setHasDrawn(false);
+                          setActiveTool("none");
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-850 border border-white/[0.08] text-xs font-semibold text-white flex items-center gap-1 transition-all"
+                      >
+                        <RotateCcw className="h-3 w-3 text-zinc-400" /> Redraw
+                      </button>
                     </div>
                   )}
                 </div>
-              )}
 
-              {/* Tab 2.5: Page Numbers Controls */}
-              {activeTab === "pagenum" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Page Numbers</h4>
-                    <p className="text-[11px] text-zinc-450">Stamp sequence page numbers on document.</p>
-                  </div>
+                {activeTool === "sign" && signaturePng && (
+                  <button
+                    type="button"
+                    onClick={handleSignExecute}
+                    className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-555 border border-emerald-400/20 font-semibold text-white flex items-center gap-1 transition-all shadow-md shadow-emerald-650/20"
+                  >
+                    <Signature className="h-3 w-3" />
+                    Confirm Signature
+                  </button>
+                )}
+              </div>
+            )}
 
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Layout Position
-                      </label>
-                      <select
-                        value={pageNumberPos}
-                        onChange={(e) => setPageNumberPos(e.target.value)}
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors"
-                      >
-                        <option value="bottom-center">Bottom Center</option>
-                        <option value="bottom-left">Bottom Left</option>
-                        <option value="bottom-right">Bottom Right</option>
-                        <option value="top-center">Top Center</option>
-                        <option value="top-left">Top Left</option>
-                        <option value="top-right">Top Right</option>
-                      </select>
-                    </div>
-
-                    <button
-                      onClick={handleApplyPageNumbers}
-                      className="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all"
+            {activeTab === "pagenum" && (
+              <div className="flex items-center w-full justify-between py-1">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Page Numbers:</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Position</span>
+                    <select
+                      value={pageNumberPos}
+                      onChange={(e) => setPageNumberPos(e.target.value)}
+                      className="bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-lg px-2.5 py-1 text-xs text-white outline-none"
                     >
-                      <Hash className="h-3.5 w-3.5 text-indigo-400" />
-                      Apply Page Numbers
+                      <option value="bottom-center">Bottom Center</option>
+                      <option value="bottom-left">Bottom Left</option>
+                      <option value="bottom-right">Bottom Right</option>
+                      <option value="top-center">Top Center</option>
+                      <option value="top-left">Top Left</option>
+                      <option value="top-right">Top Right</option>
+                    </select>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleApplyPageNumbers}
+                  className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 font-semibold text-white flex items-center gap-1.5 transition-all text-[11px]"
+                >
+                  <Hash className="h-3 w-3 text-indigo-400" />
+                  Apply Page Numbers
+                </button>
+              </div>
+            )}
+
+            {activeTab === "draw" && (
+              <div className="flex items-center w-full justify-between py-1">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Freehand Draw:</span>
+                  <div className="flex items-center gap-2 bg-zinc-950/40 px-3 py-1 rounded-lg border border-white/[0.04]">
+                    <span className="text-[10px] text-zinc-400">Enable Draw Mode</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool(activeTool === "draw" ? "none" : "draw")}
+                      className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition-colors duration-200 focus:outline-none ${
+                        activeTool === "draw" ? "bg-[#007AFF]" : "bg-zinc-800"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform duration-200 ${
+                          activeTool === "draw" ? "translate-x-4" : "translate-x-0.5"
+                        }`}
+                      />
                     </button>
                   </div>
+
+                  {activeTool === "draw" && (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-zinc-400 uppercase font-semibold">Color</span>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDrawColor("#ffff00")}
+                            className={`h-4.5 w-4.5 rounded-full border flex items-center justify-center transition-all ${
+                              drawColor === "#ffff00"
+                                ? "border-emerald-400 scale-110"
+                                : "border-white/10 hover:scale-105"
+                            }`}
+                            style={{ backgroundColor: "#ffff00" }}
+                          >
+                            {drawColor === "#ffff00" && <Check className="h-2.5 w-2.5 text-black" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDrawColor("#ff0000")}
+                            className={`h-4.5 w-4.5 rounded-full border flex items-center justify-center transition-all ${
+                              drawColor === "#ff0000"
+                                ? "border-emerald-400 scale-110"
+                                : "border-white/10 hover:scale-105"
+                            }`}
+                            style={{ backgroundColor: "#ff0000" }}
+                          >
+                            {drawColor === "#ff0000" && <Check className="h-2.5 w-2.5 text-white" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDrawColor("#000000")}
+                            className={`h-4.5 w-4.5 rounded-full border flex items-center justify-center transition-all ${
+                              drawColor === "#000000"
+                                ? "border-emerald-400 scale-110"
+                                : "border-white/10 hover:scale-105"
+                            }`}
+                            style={{ backgroundColor: "#000000" }}
+                          >
+                            {drawColor === "#000000" && <Check className="h-2.5 w-2.5 text-white" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-zinc-400 uppercase font-semibold">Thickness</span>
+                        <input
+                          type="range"
+                          min="1"
+                          max="20"
+                          value={drawThickness}
+                          onChange={(e) => setDrawThickness(parseInt(e.target.value))}
+                          className="w-20 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[#007AFF]"
+                        />
+                        <span className="text-[9px] font-mono text-zinc-550">{drawThickness}px</span>
+                      </div>
+
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleUndoLastStroke}
+                          disabled={!(pathsByPage[activePageIndex] && pathsByPage[activePageIndex].length > 0)}
+                          className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-850 border border-white/[0.08] text-[9px] text-white disabled:opacity-40"
+                        >
+                          Undo Stroke
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearDrawing}
+                          disabled={!(pathsByPage[activePageIndex] && pathsByPage[activePageIndex].length > 0)}
+                          className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-850 border border-white/[0.08] text-[9px] text-rose-450 disabled:opacity-40"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
-              )}
 
-              {/* Tab 3: Settings Tab */}
-              {activeTab === "export" && (
-                <div className="space-y-4 animate-fade-in text-left">
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">Export Settings</h4>
-                    <p className="text-[11px] text-zinc-450">Optionally secure or optimize streams.</p>
-                  </div>
+                {activeTool === "draw" && (pathsByPage[activePageIndex] || []).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDrawExecute}
+                    className="px-3 py-1 rounded bg-[#007AFF] hover:bg-[#0066d6] font-semibold text-white flex items-center gap-1.5 transition-all shadow-md shadow-[#007AFF]/25"
+                  >
+                    <Check className="h-3 w-3" />
+                    Confirm Drawing
+                  </button>
+                )}
+              </div>
+            )}
 
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Export Format
-                      </label>
-                      <select
-                        value={exportFormat}
-                        onChange={(e) => setExportFormat(e.target.value as "pdf" | "jpg")}
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors"
+          </div>
+
+          {/* Split Layout: Sidebar + Canvas */}
+          <div className="flex flex-col-reverse md:flex-row flex-1 w-full gap-2 overflow-hidden">
+            
+            {/* Left Sidebar (Thumbnails & Organize) */}
+            <div className="w-full md:w-64 h-[15vh] md:h-full flex flex-row md:flex-col overflow-x-auto md:overflow-y-auto bg-white/5 backdrop-blur-md rounded-xl p-3 gap-3 shrink-0 hide-scrollbar">
+              <div className="p-2.5 bg-zinc-950/20 flex flex-row md:flex-col justify-center items-center gap-1.5 shrink-0 rounded-xl border border-white/5">
+                <span className="text-[10px] font-bold text-zinc-450 uppercase tracking-wider text-center">
+                  Pages ({pdfDoc.numPages})
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  className="text-[9px] text-zinc-450 hover:text-white bg-zinc-900/60 px-2 py-0.5 rounded border border-white/[0.08] transition-colors"
+                >
+                  Clear All
+                </button>
+              </div>
+
+              <Reorder.Group
+                axis={dragAxis}
+                values={pageOrder}
+                onReorder={setPageOrder}
+                className="flex flex-row md:flex-col flex-1 overflow-x-auto md:overflow-y-auto p-0 gap-3 list-none hide-scrollbar w-auto md:w-full h-full md:h-auto"
+              >
+                {pageOrder.map((pageIdx) => (
+                  <Reorder.Item
+                    key={pageIdx}
+                    value={pageIdx}
+                    onDragEnd={handleReorderEnd}
+                    className="list-none cursor-grab active:cursor-grabbing shrink-0"
+                  >
+                    <PageThumbnail
+                      pdfDoc={pdfDoc}
+                      pageNum={pageIdx + 1}
+                      isActive={activePageIndex === pageIdx}
+                      onClick={() => setActivePageIndex(pageIdx)}
+                      onDelete={(e) => handleDeletePage(pageIdx, e)}
+                    />
+                  </Reorder.Item>
+                ))}
+              </Reorder.Group>
+
+              {/* Add PDF Trigger */}
+              <div className="p-2 bg-zinc-950/20 flex items-center justify-center shrink-0 rounded-xl border border-white/5">
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleAddMoreFiles}
+                  accept="application/pdf"
+                  multiple
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-24 md:w-full py-2 rounded-xl bg-zinc-900 hover:bg-[#007AFF]/10 border border-white/[0.08] hover:border-[#007AFF]/30 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition-all"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#007AFF]" />
+                  Add PDF
+                </button>
+              </div>
+            </div>
+
+            {/* Center Canvas (Active Page Editor Stage) */}
+            <div className="flex-1 h-full relative flex items-center justify-center bg-white/5 backdrop-blur-md rounded-xl overflow-hidden">
+              
+              {/* Floating Page Controls for Active Page */}
+              <div className="absolute top-6 right-6 z-10 flex items-center gap-2 bg-zinc-950/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 shadow-lg select-none">
+                <span className="text-[10px] font-bold text-zinc-350 uppercase tracking-wider">
+                  Page {activePageIndex + 1}
+                </span>
+                <div className="h-3 w-[1px] bg-white/10" />
+                <button
+                  type="button"
+                  onClick={(e) => handleRotateSpecificPage(activePageIndex, e)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                  title="Rotate Page"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleDeletePage(activePageIndex, e)}
+                  className="p-1 rounded-lg text-rose-400 hover:text-rose-350 hover:bg-rose-500/10 transition-colors"
+                  title="Delete Page"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="w-full h-full flex items-center justify-center relative">
+                <PagePreview
+                  pdfDoc={pdfDoc}
+                  pageNum={activePageIndex + 1}
+                  onSizeCalculated={(sizes) => {
+                    setPdfOriginalSize({ width: sizes.originalWidth, height: sizes.originalHeight });
+                  }}
+                >
+                  {/* 1. Crop Overlay Box */}
+                  {activeTool === "crop" && (
+                    <>
+                      {/* Darkened Outer Backdrops */}
+                      <div
+                        className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
+                        style={{ left: 0, top: 0, width: "100%", height: `${cropBox.y * 100}%` }}
+                      />
+                      <div
+                        className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
+                        style={{
+                          left: 0,
+                          top: `${(cropBox.y + cropBox.height) * 100}%`,
+                          width: "100%",
+                          height: `${(1 - cropBox.y - cropBox.height) * 100}%`
+                        }}
+                      />
+                      <div
+                        className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
+                        style={{
+                          left: 0,
+                          top: `${cropBox.y * 100}%`,
+                          width: `${cropBox.x * 100}%`,
+                          height: `${cropBox.height * 100}%`
+                        }}
+                      />
+                      <div
+                        className="absolute bg-black/60 backdrop-blur-[0.5px] pointer-events-none"
+                        style={{
+                          left: `${(cropBox.x + cropBox.width) * 100}%`,
+                          top: `${cropBox.y * 100}%`,
+                          width: `${(1 - cropBox.x - cropBox.width) * 100}%`,
+                          height: `${cropBox.height * 100}%`
+                        }}
+                      />
+
+                      {/* Draggable and Resizable Crop Box Selection */}
+                      <div
+                        onPointerDown={handlePointerDownBoxDrag}
+                        onPointerMove={handlePointerMoveBoxDrag}
+                        onPointerUp={handlePointerUpBoxDrag}
+                        className="absolute border-2 border-[#007AFF] cursor-move select-none animate-fade-in"
+                        style={{
+                          left: `${cropBox.x * 100}%`,
+                          top: `${cropBox.y * 100}%`,
+                          width: `${cropBox.width * 100}%`,
+                          height: `${cropBox.height * 100}%`,
+                          touchAction: "none"
+                        }}
                       >
-                        <option value="pdf">PDF Document (.pdf)</option>
-                        <option value="jpg">JPEG Images (.zip)</option>
-                      </select>
-                    </div>
+                        {/* Grid Overlay Lines */}
+                        <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none opacity-40">
+                          <div className="border-r border-b border-white/20" />
+                          <div className="border-r border-b border-white/20" />
+                          <div className="border-b border-white/20" />
+                          <div className="border-r border-b border-white/20" />
+                          <div className="border-r border-b border-white/20" />
+                          <div className="border-b border-white/20" />
+                          <div className="border-r border-white/20" />
+                          <div className="border-r border-white/20" />
+                          <div className="pointer-events-none" />
+                        </div>
 
-                    <div className={exportFormat === "jpg" ? "opacity-40 pointer-events-none transition-opacity duration-200" : "transition-opacity duration-200"}>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Compression Level
-                      </label>
-                      <select
-                        disabled={exportFormat === "jpg"}
-                        value={compression}
-                        onChange={(e) => setCompression(e.target.value as any)}
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors disabled:cursor-not-allowed"
-                      >
-                        <option value="none">None (No compression)</option>
-                        <option value="low">Low Compression</option>
-                        <option value="medium">Medium Compression</option>
-                        <option value="high">High Compression</option>
-                      </select>
-                    </div>
+                        {/* Resizing Corners */}
+                        <div
+                          onPointerDown={(e) => handlePointerDownBoxResize(e, "tl")}
+                          onPointerMove={handlePointerMoveBoxResize}
+                          onPointerUp={handlePointerUpBoxResize}
+                          className="resize-handle absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform"
+                          style={{ touchAction: "none" }}
+                        />
+                        <div
+                          onPointerDown={(e) => handlePointerDownBoxResize(e, "tr")}
+                          onPointerMove={handlePointerMoveBoxResize}
+                          onPointerUp={handlePointerUpBoxResize}
+                          className="resize-handle absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform"
+                          style={{ touchAction: "none" }}
+                        />
+                        <div
+                          onPointerDown={(e) => handlePointerDownBoxResize(e, "bl")}
+                          onPointerMove={handlePointerMoveBoxResize}
+                          onPointerUp={handlePointerUpBoxResize}
+                          className="resize-handle absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform"
+                          style={{ touchAction: "none" }}
+                        />
+                        <div
+                          onPointerDown={(e) => handlePointerDownBoxResize(e, "br")}
+                          onPointerMove={handlePointerMoveBoxResize}
+                          onPointerUp={handlePointerUpBoxResize}
+                          className="resize-handle absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-[#007AFF] border border-white rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform"
+                          style={{ touchAction: "none" }}
+                        />
+                      </div>
+                    </>
+                  )}
 
-                    <div className={exportFormat === "jpg" ? "opacity-40 pointer-events-none transition-opacity duration-200" : "transition-opacity duration-200"}>
-                      <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
-                        Password Protection
-                      </label>
-                      <input
-                        disabled={exportFormat === "jpg"}
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={exportFormat === "jpg" ? "Not applicable for JPEGs" : "Optional secure password"}
-                        className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] focus:ring-1 focus:ring-[#007AFF] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-650 outline-none transition-colors disabled:cursor-not-allowed"
+                  {/* 2. Signature Overlay Box */}
+                  {activeTool === "sign" && signaturePng && (
+                    <div
+                      onPointerDown={handlePointerDownSigDrag}
+                      onPointerMove={handlePointerMoveSigDrag}
+                      onPointerUp={handlePointerUpSigDrag}
+                      className="absolute border-2 border-dashed border-[#007AFF] cursor-move group/box rounded bg-[#007AFF]/5 backdrop-blur-[0.5px] select-none animate-fade-in"
+                      style={{
+                        left: `${sigPosition.x * 100}%`,
+                        top: `${sigPosition.y * 100}%`,
+                        width: `${sigSize.width * 100}%`,
+                        height: `${sigSize.height * 100}%`,
+                        touchAction: "none"
+                      }}
+                    >
+                      <img
+                        src={signaturePng}
+                        alt="Drawing"
+                        className="w-full h-full object-contain pointer-events-none select-none"
+                        draggable={false}
+                      />
+
+                      {/* Resize handle at bottom-right corner */}
+                      <div
+                        onPointerDown={handlePointerDownSigResize}
+                        onPointerMove={handlePointerMoveSigResize}
+                        onPointerUp={handlePointerUpSigResize}
+                        className="resize-handle absolute bottom-[-6px] right-[-6px] w-4.5 h-4.5 bg-[#007AFF] border border-white rounded-full cursor-se-resize shadow-md flex items-center justify-center hover:scale-110 transition-transform"
+                        style={{ touchAction: "none" }}
                       />
                     </div>
-                  </div>
-                </div>
-              )}
-            </div>
+                  )}
 
-            {/* Export CTA Button */}
-            <div className="mt-4 pt-4 border-t border-white/[0.08]">
-              <button
-                onClick={handleExport}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#007AFF] to-[#00C6FF] text-white font-bold text-sm hover:from-[#0066d6] hover:to-[#00a8e8] transition-all shadow-lg shadow-[#007AFF]/25 hover:shadow-[#007AFF]/35 flex items-center justify-center gap-2"
-              >
-                <Download className="h-4 w-4" />
-                Export Studio File
-              </button>
+                  {/* 3. Freehand Drawing Overlay */}
+                  {activeTool === "draw" && (
+                    <svg
+                      onPointerDown={handlePointerDownDraw}
+                      onPointerMove={handlePointerMoveDraw}
+                      onPointerUp={handlePointerUpDraw}
+                      className="absolute inset-0 w-full h-full cursor-crosshair select-none touch-none animate-fade-in"
+                      viewBox="0 0 1000 1000"
+                      preserveAspectRatio="none"
+                      style={{ touchAction: "none" }}
+                    >
+                      {/* Render completed strokes */}
+                      {(pathsByPage[activePageIndex] || []).map((stroke, sIdx) => (
+                        <polyline
+                          key={sIdx}
+                          points={stroke.points.map((p) => `${p.x * 1000},${p.y * 1000}`).join(" ")}
+                          fill="none"
+                          stroke={stroke.color}
+                          strokeWidth={stroke.thickness * 2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity={stroke.color.toLowerCase() === "#ffff00" ? 0.5 : 1.0}
+                        />
+                      ))}
+                      {/* Render current active stroke */}
+                      {currentStroke.length > 0 && (
+                        <polyline
+                          points={currentStroke.map((p) => `${p.x * 1000},${p.y * 1000}`).join(" ")}
+                          fill="none"
+                          stroke={drawColor}
+                          strokeWidth={drawThickness * 2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity={drawColor.toLowerCase() === "#ffff00" ? 0.5 : 1.0}
+                        />
+                      )}
+                    </svg>
+                  )}
+                </PagePreview>
+              </div>
+
             </div>
           </div>
+
+          {/* Export Modal Overlay */}
+          {showExportModal && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+              <div className="w-full max-w-md bg-neutral-900/90 border border-white/10 shadow-2xl backdrop-blur-xl rounded-2xl p-6 flex flex-col gap-6 text-left">
+                <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Download className="h-5 w-5 text-[#007AFF]" />
+                    Export Options
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowExportModal(false)}
+                    className="text-zinc-400 hover:text-white text-lg font-bold p-1 hover:bg-white/5 rounded-lg transition-colors leading-none"
+                  >
+                    &times;
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {/* Format selection */}
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
+                      Export Format
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExportFormat("pdf")}
+                        className={`py-2 px-3 rounded-xl border font-semibold text-xs transition-all text-center ${
+                          exportFormat === "pdf"
+                            ? "bg-[#007AFF]/10 border-[#007AFF] text-white"
+                            : "bg-zinc-950/40 border-white/[0.04] text-zinc-400 hover:text-white hover:border-white/10"
+                        }`}
+                      >
+                        PDF Document (.pdf)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExportFormat("jpg")}
+                        className={`py-2 px-3 rounded-xl border font-semibold text-xs transition-all text-center ${
+                          exportFormat === "jpg"
+                            ? "bg-[#007AFF]/10 border-[#007AFF] text-white"
+                            : "bg-zinc-950/40 border-white/[0.04] text-zinc-400 hover:text-white hover:border-white/10"
+                        }`}
+                      >
+                        JPEG Images (.zip)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Compression selection */}
+                  <div className={exportFormat === "jpg" ? "opacity-30 pointer-events-none" : ""}>
+                    <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
+                      Compression Level
+                    </label>
+                    <select
+                      disabled={exportFormat === "jpg"}
+                      value={compression}
+                      onChange={(e) => setCompression(e.target.value as any)}
+                      className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] rounded-xl px-3 py-2 text-xs text-white outline-none disabled:cursor-not-allowed transition-colors"
+                    >
+                      <option value="none">None (No compression)</option>
+                      <option value="low">Low Compression</option>
+                      <option value="medium">Medium Compression</option>
+                      <option value="high">High Compression</option>
+                    </select>
+                  </div>
+
+                  {/* Password protection */}
+                  <div className={exportFormat === "jpg" ? "opacity-30 pointer-events-none" : ""}>
+                    <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
+                      Password Protection
+                    </label>
+                    <input
+                      disabled={exportFormat === "jpg"}
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={exportFormat === "jpg" ? "Not available for JPEGs" : "Optional secure password"}
+                      className="w-full bg-zinc-950/60 border border-white/[0.08] hover:border-white/[0.15] focus:border-[#007AFF] focus:ring-1 focus:ring-[#007AFF] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-650 outline-none w-full disabled:cursor-not-allowed transition-colors"
+                    />
+                  </div>
+                </div>
+
+                {/* Modal Footer Buttons */}
+                <div className="flex gap-3 pt-2 border-t border-white/10 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowExportModal(false)}
+                    className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-750 text-white font-semibold text-xs transition-colors border border-white/[0.08]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowExportModal(false);
+                      await handleExport();
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#007AFF] hover:bg-[#0066d6] text-white font-semibold text-xs transition-all shadow-md shadow-[#007AFF]/25"
+                  >
+                    Confirm & Download
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
         </div>
       )}
