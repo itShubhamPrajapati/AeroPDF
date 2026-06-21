@@ -71,10 +71,32 @@ export default function Home() {
         </section>
 
         {/* CSS Tool Selector Grid */}
-        <section className="max-w-5xl mx-auto w-full flex flex-wrap justify-center gap-6">
+        <section className="max-w-5xl mx-auto w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           
+          {/* Flagship Card: AeroPDF Studio */}
+          <Link href="/studio" className="relative group rounded-3xl border border-[#007AFF]/40 bg-[#007AFF]/5 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#00C6FF]/80 hover:shadow-[#007AFF]/10 transition-all duration-300">
+            <div className="absolute -inset-px bg-gradient-to-tr from-[#007AFF]/20 to-[#00C6FF]/10 rounded-3xl -z-10 opacity-100 transition-opacity duration-300"></div>
+            <div>
+              <div className="h-10 w-10 rounded-xl bg-[#007AFF]/20 border border-[#007AFF]/35 flex items-center justify-center text-[#00C6FF] mb-6">
+                <Sparkles className="h-5 w-5 animate-pulse" />
+              </div>
+              <h3 className="text-lg font-bold text-white mb-2 text-left flex items-center gap-1.5">
+                AeroPDF Studio
+                <span className="text-[9px] font-bold text-white bg-[#007AFF] px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                  New
+                </span>
+              </h3>
+              <p className="text-zinc-300 text-xs text-left leading-relaxed">
+                Sequential multi-tool workspace. Rotate, watermark, delete pages, compress and protect in memory.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-[#00C6FF] font-semibold mt-6 group-hover:translate-x-1 transition-transform">
+              Open Studio <ArrowRight className="h-3.5 w-3.5" />
+            </div>
+          </Link>
+
           {/* Card 1: Merge PDF */}
-          <Link href="/merge" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#007AFF]/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/merge" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#007AFF]/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-[#007AFF]/10 to-indigo-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 flex items-center justify-center text-[#007AFF] mb-6">
@@ -91,7 +113,7 @@ export default function Home() {
           </Link>
 
           {/* Card 2: Split PDF */}
-          <Link href="/split" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-violet-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/split" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-violet-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-violet-500/10 to-purple-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-400 mb-6">
@@ -108,7 +130,7 @@ export default function Home() {
           </Link>
 
           {/* Card 3: Compress PDF */}
-          <Link href="/compress" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#00C6FF]/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/compress" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#00C6FF]/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-[#00C6FF]/10 to-indigo-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-[#00C6FF]/10 border border-[#00C6FF]/20 flex items-center justify-center text-[#00C6FF] mb-6">
@@ -125,7 +147,7 @@ export default function Home() {
           </Link>
 
           {/* Card 4: Organize PDF */}
-          <Link href="/organize" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-amber-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/organize" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-amber-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-amber-500/10 to-yellow-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-6">
@@ -142,7 +164,7 @@ export default function Home() {
           </Link>
 
           {/* Card 5: Rotate PDF */}
-          <Link href="/rotate" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-fuchsia-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/rotate" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-fuchsia-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-fuchsia-500/10 to-purple-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400 mb-6">
@@ -159,7 +181,7 @@ export default function Home() {
           </Link>
 
           {/* Card 6: Protect PDF */}
-          <Link href="/protect" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-emerald-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/protect" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-emerald-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-emerald-500/10 to-teal-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-6">
@@ -176,7 +198,7 @@ export default function Home() {
           </Link>
 
           {/* Card 7: Unlock PDF */}
-          <Link href="/unlock" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-rose-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/unlock" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-rose-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-rose-500/10 to-pink-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mb-6">
@@ -193,7 +215,7 @@ export default function Home() {
           </Link>
 
           {/* Card 8: Watermark PDF */}
-          <Link href="/watermark" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-cyan-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/watermark" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-cyan-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-cyan-500/10 to-blue-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-6">
@@ -210,7 +232,7 @@ export default function Home() {
           </Link>
 
           {/* Card 9: Page Numbers PDF */}
-          <Link href="/page-numbers" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-teal-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/page-numbers" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-teal-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-teal-500/10 to-emerald-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400 mb-6">
@@ -227,7 +249,7 @@ export default function Home() {
           </Link>
 
           {/* Card 10: JPG to PDF */}
-          <Link href="/jpg-to-pdf" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-indigo-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/jpg-to-pdf" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-indigo-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-indigo-500/10 to-blue-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-6">
@@ -244,7 +266,7 @@ export default function Home() {
           </Link>
 
           {/* Card 11: PDF to JPG */}
-          <Link href="/pdf-to-jpg" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-rose-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/pdf-to-jpg" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-rose-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-rose-500/10 to-orange-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 mb-6">
@@ -261,7 +283,7 @@ export default function Home() {
           </Link>
 
           {/* Card 12: Sign PDF */}
-          <Link href="/sign" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-emerald-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/sign" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-emerald-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-emerald-500/10 to-teal-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-6">
@@ -278,7 +300,7 @@ export default function Home() {
           </Link>
 
           {/* Card 13: Crop PDF */}
-          <Link href="/crop" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#007AFF]/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/crop" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#007AFF]/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-[#007AFF]/10 to-indigo-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 flex items-center justify-center text-[#007AFF] mb-6">
@@ -295,7 +317,7 @@ export default function Home() {
           </Link>
 
           {/* Card 14: Scan to PDF */}
-          <Link href="/scan" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#00C6FF]/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/scan" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-[#00C6FF]/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-[#00C6FF]/10 to-indigo-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-[#00C6FF]/10 border border-[#00C6FF]/20 flex items-center justify-center text-[#00C6FF] mb-6">
@@ -312,7 +334,7 @@ export default function Home() {
           </Link>
 
           {/* Card 15: Fill PDF Forms */}
-          <Link href="/forms" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-violet-500/5 transition-all duration-300 w-full sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] max-w-md">
+          <Link href="/forms" className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 flex flex-col justify-between min-h-[220px] shadow-xl hover:border-[#ffffff40] hover:shadow-violet-500/5 transition-all duration-300">
             <div className="absolute -inset-px bg-gradient-to-tr from-violet-500/10 to-purple-500/5 rounded-3xl -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
             <div>
               <div className="h-10 w-10 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-400 mb-6">

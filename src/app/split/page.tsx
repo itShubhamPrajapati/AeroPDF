@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { useDropzone } from "react-dropzone";
 import { usePdf } from "../context/PdfContext";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   FileText,
   Shield,
   Zap,
   Upload,
-  CheckCircle,
-  Download,
   FileUp,
   Lock,
   Cpu,
@@ -20,118 +19,16 @@ import {
   Sparkles
 } from "lucide-react";
 
-interface SplitWorkspaceProps {
-  activeFile: { id: string; name: string; size: string; pages: number; arrayBuffer: ArrayBuffer };
-  splitPdf: (fileId: string, rangeString: string) => Promise<void>;
-  resetWorkspace: () => void;
-  processedFile: { name: string; buffer: Uint8Array } | null;
-}
-
-function SplitWorkspace({ activeFile, splitPdf, resetWorkspace, processedFile }: SplitWorkspaceProps) {
-  const [rangeString, setRangeString] = useState(`1-${activeFile.pages}`);
-
-  const handleSplitExecute = () => {
-    if (!rangeString.trim()) {
-      alert("Please enter a valid page range (e.g., 1-3).");
-      return;
-    }
-    splitPdf(activeFile.id, rangeString);
-  };
-
-  return (
-    <div className="space-y-6 animate-fade-in">
-      {/* File Metadata Info */}
-      <div className="flex items-center justify-between pb-4 border-b border-[#ffffff15] text-left">
-        <div className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center">
-            <Scissors className="h-6 w-6 text-violet-400" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-white truncate max-w-[200px] sm:max-w-[300px]">
-              {activeFile.name}
-            </h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              {activeFile.size} • {activeFile.pages} {activeFile.pages === 1 ? 'page' : 'pages'}
-            </p>
-          </div>
-        </div>
-        <button
-          onClick={resetWorkspace}
-          className="text-xs text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg bg-zinc-900/40 hover:bg-zinc-900/60 border border-[#ffffff15] transition-colors"
-        >
-          Clear File
-        </button>
-      </div>
-
-      {!processedFile ? (
-        /* Form Input & CTA Options */
-        <div className="space-y-6 text-left">
-          <div>
-            <label htmlFor="range-input" className="block text-xs font-semibold tracking-wider text-zinc-400 uppercase mb-2">
-              Specify Page Range to Extract
-            </label>
-            <input
-              id="range-input"
-              type="text"
-              value={rangeString}
-              onChange={(e) => setRangeString(e.target.value)}
-              placeholder="e.g. 1-3, 5, 8-10"
-              className="w-full bg-black/40 border border-[#ffffff15] hover:border-[#ffffff25] focus:border-[#007AFF] focus:ring-1 focus:ring-[#007AFF] rounded-xl px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition-all"
-            />
-            <p className="text-[11px] text-zinc-500 mt-2 leading-relaxed">
-              Specify page numbers separated by commas (e.g. <code className="text-zinc-400">1, 3, 5</code>) or dash-ranges (e.g. <code className="text-zinc-400">2-4</code>). Total pages available: <span className="text-zinc-400 font-semibold">{activeFile.pages}</span>.
-            </p>
-          </div>
-
-          {/* Split Exec Button */}
-          <button
-            onClick={handleSplitExecute}
-            className="w-full py-3 rounded-xl bg-[#007AFF] text-white font-semibold text-sm hover:bg-[#0066d6] transition-all shadow-lg shadow-[#007AFF]/25 hover:shadow-[#007AFF]/35 flex items-center justify-center gap-2"
-          >
-            <Scissors className="h-4 w-4" />
-            Split & Download
-          </button>
-        </div>
-      ) : (
-        /* Download Complete Panel */
-        <div className="p-5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 space-y-6 flex flex-col items-center text-center animate-fade-in">
-          <div className="h-10 w-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
-            <CheckCircle className="h-5 w-5 text-emerald-400" />
-          </div>
-          <div>
-            <h4 className="font-medium text-white text-sm">Pages Extracted!</h4>
-            <p className="text-xs text-zinc-400 mt-1 truncate max-w-xs font-mono">
-              {processedFile.name}
-            </p>
-          </div>
-          <div className="flex gap-3 w-full justify-center">
-            <button
-              onClick={() => {
-                const element = document.createElement("a");
-                const fileObj = new Blob([processedFile.buffer as unknown as BlobPart], { type: 'application/pdf' });
-                element.href = URL.createObjectURL(fileObj);
-                element.download = processedFile.name;
-                document.body.appendChild(element);
-                element.click();
-                document.body.removeChild(element);
-              }}
-              className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#007AFF] text-white font-semibold text-sm hover:bg-[#0066d6] transition-colors shadow-lg shadow-[#007AFF]/25"
-            >
-              <Download className="h-4 w-4" />
-              Download PDF
-            </button>
-            <button
-              onClick={resetWorkspace}
-              className="px-4 py-2.5 rounded-xl bg-zinc-900/40 hover:bg-zinc-900/60 border border-[#ffffff15] text-xs font-medium text-white transition-colors"
-            >
-              Reset Workspace
-            </button>
-          </div>
-        </div>
-      )}
+// Load SplitWorkspace client-side only to prevent SSR/DOM dependencies issues
+const SplitWorkspace = dynamic(() => import("./SplitWorkspace"), {
+  ssr: false,
+  loading: () => (
+    <div className="py-20 flex flex-col items-center justify-center text-center bg-zinc-900/10 border border-[#ffffff15] rounded-3xl backdrop-blur-md">
+      <div className="h-10 w-10 rounded-full border-2 border-violet-500/20 border-t-violet-500 animate-spin mb-4"></div>
+      <p className="text-zinc-400 text-xs font-medium animate-pulse">Initializing splitter engine...</p>
     </div>
-  );
-}
+  )
+});
 
 export default function SplitPage() {
   const {
@@ -227,12 +124,12 @@ export default function SplitPage() {
             Split PDF Ranges
           </h1>
           <p className="text-zinc-400 text-sm max-w-lg mx-auto leading-relaxed">
-            Upload a single PDF file, configure which page range to parse (e.g. 1-3 or 2, 4-6), and extract them instantly.
+            Upload a single PDF file, select the exact pages you wish to extract visually, and generate a new PDF instantly.
           </p>
         </section>
 
         {/* Workspace Card with Pure CSS Glassmorphism */}
-        <section className="max-w-xl mx-auto w-full mb-12">
+        <section className={`mx-auto w-full mb-12 transition-all duration-300 ${activeFile ? "max-w-3xl" : "max-w-xl"}`}>
           <div className="relative group rounded-3xl border border-[#ffffff20] bg-zinc-900/10 backdrop-blur-md p-6 sm:p-8 shadow-2xl transition-all duration-300 hover:border-[#ffffff30] hover:shadow-[#007AFF]/5">
             
             {/* Ambient Purple Glow */}
@@ -289,7 +186,6 @@ export default function SplitPage() {
             {/* 3. Split PDF Workspace dashboard (when file is loaded) */}
             {activeFile && !isProcessing && (
               <SplitWorkspace
-                key={activeFile.id}
                 activeFile={activeFile}
                 splitPdf={splitPdf}
                 resetWorkspace={resetWorkspace}

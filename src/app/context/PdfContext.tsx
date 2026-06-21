@@ -5,6 +5,7 @@ import { PDFDocument, degrees, StandardFonts, rgb } from "pdf-lib";
 import { encryptPDF } from "@pdfsmaller/pdf-encrypt";
 import { decryptPDF } from "@pdfsmaller/pdf-decrypt";
 import JSZip from "jszip";
+import { toast } from "sonner";
 
 export interface PdfFile {
   id: string;
@@ -26,28 +27,57 @@ interface PdfContextType {
     compressedSize?: string;
     ratio?: string;
   } | null;
+  activeStudioFile: Uint8Array | null;
+  setActiveStudioFile: (file: Uint8Array | null) => void;
+  rotateStudioFile: (buffer: Uint8Array, rotationMap: { [pageIndex: number]: number }) => Promise<Uint8Array>;
+  watermarkStudioFile: (buffer: Uint8Array, text: string, position: string) => Promise<Uint8Array>;
+  deleteStudioPages: (buffer: Uint8Array, pageIndices: number[]) => Promise<Uint8Array>;
+  reorderStudioPages: (buffer: Uint8Array, newOrderIndices: number[]) => Promise<Uint8Array>;
+  addPageNumbersStudioFile: (buffer: Uint8Array, position: string) => Promise<Uint8Array>;
+  cropStudioPage: (buffer: Uint8Array, pageIndex: number, x: number, y: number, width: number, height: number) => Promise<Uint8Array>;
+  signStudioPage: (buffer: Uint8Array, pageIndex: number, signatureDataUrl: string, x: number, y: number, width: number, height: number) => Promise<Uint8Array>;
+  exportStudioFile: (compressionLevel?: "none" | "low" | "medium" | "high", password?: string, format?: "pdf" | "jpg") => Promise<void>;
   addPdfs: (rawFiles: File[]) => Promise<void>;
   removePdf: (id: string) => void;
   movePdf: (index: number, direction: "left" | "right") => void;
-  mergePdfs: () => Promise<void>;
-  splitPdf: (fileId: string, rangeString: string) => Promise<void>;
-  compressPdf: (fileId: string, level: "low" | "medium" | "high") => Promise<void>;
-  protectPdf: (fileId: string, password: string) => Promise<void>;
-  unlockPdf: (fileId: string, password: string) => Promise<void>;
-  organizePdf: (fileId: string, newPageOrderArray: number[]) => Promise<void>;
-  rotatePdf: (fileId: string, rotationMap: { [pageIndex: number]: number }) => Promise<void>;
-  watermarkPdf: (fileId: string, text: string, position: string) => Promise<void>;
-  addPageNumbersPdf: (fileId: string, position: string) => Promise<void>;
-  imagesToPdf: (imageFiles: File[]) => Promise<void>;
-  pdfToJpg: (fileId: string) => Promise<void>;
-  signPdf: (fileId: string, signatureDataUrl: string, x: number, y: number, width: number, height: number) => Promise<void>;
-  cropPdf: (fileId: string, x: number, y: number, width: number, height: number) => Promise<void>;
-  scansToPdf: (base64ImagesArray: string[]) => Promise<void>;
-  fillAndFlattenForm: (fileId: string, fieldDataMap: { [fieldName: string]: string | boolean }) => Promise<void>;
+  mergePdfs: (options?: { updateStudio?: boolean }) => Promise<void>;
+  splitPdf: (fileId: string, pageIndices: number[], options?: { updateStudio?: boolean }) => Promise<void>;
+  compressPdf: (fileId: string, level: "low" | "medium" | "high", options?: { updateStudio?: boolean }) => Promise<void>;
+  protectPdf: (fileId: string, password: string, options?: { updateStudio?: boolean }) => Promise<void>;
+  unlockPdf: (fileId: string, password: string, options?: { updateStudio?: boolean }) => Promise<void>;
+  organizePdf: (fileId: string, newPageOrderArray: number[], options?: { updateStudio?: boolean }) => Promise<void>;
+  rotatePdf: (fileId: string, rotationMap: { [pageIndex: number]: number }, options?: { updateStudio?: boolean }) => Promise<void>;
+  watermarkPdf: (fileId: string, text: string, position: string, options?: { updateStudio?: boolean }) => Promise<void>;
+  addPageNumbersPdf: (fileId: string, position: string, options?: { updateStudio?: boolean }) => Promise<void>;
+  imagesToPdf: (imageFiles: File[], options?: { updateStudio?: boolean }) => Promise<void>;
+  pdfToJpg: (fileId: string, options?: { updateStudio?: boolean }) => Promise<void>;
+  signPdf: (fileId: string, signatureDataUrl: string, x: number, y: number, width: number, height: number, options?: { updateStudio?: boolean }) => Promise<void>;
+  cropPdf: (fileId: string, x: number, y: number, width: number, height: number, options?: { updateStudio?: boolean }) => Promise<void>;
+  scansToPdf: (base64ImagesArray: string[], options?: { updateStudio?: boolean }) => Promise<void>;
+  fillAndFlattenForm: (fileId: string, fieldDataMap: { [fieldName: string]: string | boolean }, options?: { updateStudio?: boolean }) => Promise<void>;
   resetWorkspace: () => void;
+  reorderPdfs: (reorderedFiles: PdfFile[]) => void;
 }
 
 const PdfContext = createContext<PdfContextType | undefined>(undefined);
+
+const triggerDownload = (buffer: Uint8Array, filename: string) => {
+  let mimeType = "application/pdf";
+  if (filename.endsWith(".zip")) {
+    mimeType = "application/zip";
+  } else if (filename.endsWith(".jpg") || filename.endsWith(".jpeg")) {
+    mimeType = "image/jpeg";
+  }
+  const blob = new Blob([buffer as unknown as BlobPart], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const element = document.createElement("a");
+  element.href = url;
+  element.download = filename;
+  document.body.appendChild(element);
+  element.click();
+  document.body.removeChild(element);
+  URL.revokeObjectURL(url);
+};
 
 export function PdfProvider({ children }: { children: React.ReactNode }) {
   const [files, setFiles] = useState<PdfFile[]>([]);
@@ -60,6 +90,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     compressedSize?: string;
     ratio?: string;
   } | null>(null);
+  const [activeStudioFile, setActiveStudioFile] = useState<Uint8Array | null>(null);
 
   const addPdfs = useCallback(async (rawFiles: File[]) => {
     setIsProcessing(true);
@@ -75,24 +106,70 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       setProcessingStep(`Reading bytes of "${rawFile.name}"...`);
       try {
-        const arrayBuffer = await rawFile.arrayBuffer();
+        let arrayBuffer = await rawFile.arrayBuffer();
         setProcessingStep(`Parsing "${rawFile.name}" pages...`);
         
         let pages = 0;
         let isEncrypted = false;
         
+        // 1. Try loading with pdf-lib
         try {
           const pdfDoc = await PDFDocument.load(arrayBuffer);
           pages = pdfDoc.getPageCount();
         } catch (loadError) {
           const errMsg = loadError instanceof Error ? loadError.message : String(loadError);
+          const errName = loadError instanceof Error ? loadError.name : "";
           if (
             errMsg.toLowerCase().includes("encrypt") ||
-            errMsg.toLowerCase().includes("password")
+            errMsg.toLowerCase().includes("password") ||
+            errName === "PasswordException"
           ) {
             isEncrypted = true;
           } else {
             throw loadError;
+          }
+        }
+
+        // 2. Try loading with pdfjs-dist to verify if not already marked encrypted
+        if (!isEncrypted) {
+          try {
+            const pdfjsLib = await import("pdfjs-dist");
+            pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+            const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
+            await loadingTask.promise;
+          } catch (pdfjsError: any) {
+            const errMsg = pdfjsError?.message || String(pdfjsError);
+            const errName = pdfjsError?.name || "";
+            if (
+              errMsg.toLowerCase().includes("encrypt") ||
+              errMsg.toLowerCase().includes("password") ||
+              errName === "PasswordException" ||
+              pdfjsError?.code === 2
+            ) {
+              isEncrypted = true;
+            }
+          }
+        }
+
+        if (isEncrypted) {
+          const password = window.prompt("This PDF is password protected. Enter password to unlock:");
+          if (password === null) {
+            toast.error(`Loading "${rawFile.name}" cancelled (password required).`);
+            continue;
+          }
+          try {
+            setProcessingStep(`Decrypting "${rawFile.name}"...`);
+            const decryptedBytes = await decryptPDF(new Uint8Array(arrayBuffer), password);
+            arrayBuffer = decryptedBytes.buffer as ArrayBuffer;
+            
+            // Validate decrypted document and get page count
+            const pdfDoc = await PDFDocument.load(arrayBuffer);
+            pages = pdfDoc.getPageCount();
+            isEncrypted = false;
+            toast.success(`"${rawFile.name}" successfully unlocked!`);
+          } catch (decryptError) {
+            toast.error(`Incorrect password for "${rawFile.name}". File rejected.`);
+            continue;
           }
         }
         
@@ -108,7 +185,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         });
       } catch (error) {
         console.error(`Error parsing ${rawFile.name}:`, error);
-        alert(`Failed to load "${rawFile.name}". The document might be corrupted.`);
+        toast.error(`Failed to load "${rawFile.name}". The document might be corrupted.`);
       }
     }
 
@@ -137,12 +214,13 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     setProcessedFile(null);
   }, []);
 
-  const mergePdfs = useCallback(async () => {
+  const mergePdfs = useCallback(async (options?: { updateStudio?: boolean }) => {
     if (files.length < 2) {
-      alert("Please upload at least 2 PDF files to merge.");
+      toast.error("Please upload at least 2 PDF files to merge.");
       return;
     }
 
+    const toastId = toast.loading("Merging PDFs...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Initializing merger engine...");
@@ -166,61 +244,55 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       setProcessingStep("Encoding and finalizing merged PDF output...");
       const mergedBytes = await mergedPdf.save();
 
-      setProcessedFile({
-        name: "aeropdf_merged.pdf",
-        buffer: mergedBytes
-      });
+      if (options?.updateStudio) {
+        setActiveStudioFile(mergedBytes);
+        toast.success("PDFs merged successfully in studio!", { id: toastId });
+      } else {
+        const filename = "aeropdf_merged.pdf";
+        setProcessedFile({
+          name: filename,
+          buffer: mergedBytes
+        });
+
+        triggerDownload(mergedBytes, filename);
+        toast.success("PDFs merged successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error merging PDFs:", error);
-      alert(`Failed to merge PDFs: ${(error as Error).message}`);
+      toast.error(`Failed to merge PDFs: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
   }, [files]);
 
-  const splitPdf = useCallback(async (fileId: string, rangeString: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const splitPdf = useCallback(async (fileId: string, pageIndices: number[], options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Splitting PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Initializing splitter engine...");
 
     try {
-      const srcPdf = await PDFDocument.load(file.arrayBuffer);
-      const totalPages = file.pages;
-
-      // Parse range string: e.g. "1-3" or "2, 4-5"
-      const pageIndices: number[] = [];
-      const parts = rangeString.split(",");
-
-      for (let part of parts) {
-        part = part.trim();
-        if (!part) continue;
-
-        if (part.includes("-")) {
-          const [startStr, endStr] = part.split("-");
-          const start = parseInt(startStr, 10);
-          const end = parseInt(endStr, 10);
-
-          if (isNaN(start) || isNaN(end) || start < 1 || end > totalPages || start > end) {
-            throw new Error(`Invalid range: "${part}". Valid pages are between 1 and ${totalPages}.`);
-          }
-
-          for (let i = start; i <= end; i++) {
-            pageIndices.push(i - 1); // convert to 0-index
-          }
-        } else {
-          const pageNum = parseInt(part, 10);
-          if (isNaN(pageNum) || pageNum < 1 || pageNum > totalPages) {
-            throw new Error(`Invalid page number: "${part}". Valid pages are between 1 and ${totalPages}.`);
-          }
-          pageIndices.push(pageNum - 1); // convert to 0-index
-        }
-      }
+      const srcPdf = await PDFDocument.load(srcBuffer);
 
       if (pageIndices.length === 0) {
-        throw new Error("No pages specified to extract.");
+        throw new Error("No pages selected to extract.");
       }
 
       setProcessingStep("Extracting pages...");
@@ -234,28 +306,58 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       setProcessingStep("Writing split PDF output...");
       const outputBytes = await splitPdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_split.pdf`,
-        buffer: outputBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(outputBytes);
+        toast.success("PDF split successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_split.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: outputBytes
+        });
+
+        triggerDownload(outputBytes, filename);
+        toast.success("PDF split successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error splitting PDF:", error);
-      alert(`Split failed: ${(error as Error).message}`);
+      toast.error(`Split failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const compressPdf = useCallback(async (fileId: string, level: "low" | "medium" | "high") => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const compressPdf = useCallback(async (fileId: string, level: "low" | "medium" | "high", options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
+    let originalSizeVal: number;
+    let originalDisplay: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+      originalSizeVal = activeStudioFile.byteLength / (1024 * 1024);
+      originalDisplay = `${originalSizeVal.toFixed(2)} MB`;
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+      originalSizeVal = parseFloat(file.size);
+      originalDisplay = file.size;
+    }
+
+    const toastId = toast.loading("Compressing PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Initializing optimization engine...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer);
+      const pdfDoc = await PDFDocument.load(srcBuffer);
       
       setProcessingStep("Optimizing structural object streams...");
       
@@ -282,84 +384,153 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         compressionRatioMultiplier = 0.58;
       }
 
-      const originalSizeVal = parseFloat(file.size);
       const simulatedSizeVal = (originalSizeVal * compressionRatioMultiplier).toFixed(2);
-      
-      const originalDisplay = file.size;
       const compressedDisplay = `${simulatedSizeVal === "0.00" ? "0.01" : simulatedSizeVal} MB`;
       const ratioSaved = `${Math.round((1 - compressionRatioMultiplier) * 100)}%`;
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_compressed.pdf`,
-        buffer: optimizedBytes,
-        originalSize: originalDisplay,
-        compressedSize: compressedDisplay,
-        ratio: ratioSaved
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(optimizedBytes);
+        toast.success("PDF compressed successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_compressed.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: optimizedBytes,
+          originalSize: originalDisplay,
+          compressedSize: compressedDisplay,
+          ratio: ratioSaved
+        });
+
+        triggerDownload(optimizedBytes, filename);
+        toast.success("PDF compressed successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error compressing PDF:", error);
-      alert(`Compression failed: ${(error as Error).message}`);
+      toast.error(`Compression failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const protectPdf = useCallback(async (fileId: string, password: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const protectPdf = useCallback(async (fileId: string, password: string, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Encrypting PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Encrypting document locally...");
 
     try {
-      const encryptedBytes = await encryptPDF(new Uint8Array(file.arrayBuffer), password);
+      const encryptedBytes = await encryptPDF(new Uint8Array(srcBuffer), password);
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_protected.pdf`,
-        buffer: encryptedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(encryptedBytes);
+        toast.success("PDF encrypted successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_protected.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: encryptedBytes
+        });
+
+        triggerDownload(encryptedBytes, filename);
+        toast.success("PDF encrypted successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error protecting PDF:", error);
-      alert(`Encryption failed: ${(error as Error).message}`);
+      toast.error(`Encryption failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const unlockPdf = useCallback(async (fileId: string, password: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const unlockPdf = useCallback(async (fileId: string, password: string, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Decrypting PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Decrypting document locally...");
 
     try {
-      const decryptedBytes = await decryptPDF(new Uint8Array(file.arrayBuffer), password);
+      const decryptedBytes = await decryptPDF(new Uint8Array(srcBuffer), password);
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_unlocked.pdf`,
-        buffer: decryptedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(decryptedBytes);
+        toast.success("PDF decrypted successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_unlocked.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: decryptedBytes
+        });
+
+        triggerDownload(decryptedBytes, filename);
+        toast.success("PDF decrypted successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error unlocking PDF:", error);
-      alert(`Decryption failed: Please check if the password is correct.`);
+      toast.error(`Decryption failed: Please check if the password is correct.`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const organizePdf = useCallback(async (fileId: string, newPageOrderArray: number[]) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const organizePdf = useCallback(async (fileId: string, newPageOrderArray: number[], options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Organizing PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Reordering and exporting pages...");
 
     try {
-      const srcPdf = await PDFDocument.load(file.arrayBuffer);
+      const srcPdf = await PDFDocument.load(srcBuffer);
       const organizedPdf = await PDFDocument.create();
 
       // copyPages uses 0-based indices
@@ -370,28 +541,52 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const organizedBytes = await organizedPdf.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_organized.pdf`,
-        buffer: organizedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(organizedBytes);
+        toast.success("PDF organized successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_organized.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: organizedBytes
+        });
+
+        triggerDownload(organizedBytes, filename);
+        toast.success("PDF organized successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error organizing PDF:", error);
-      alert(`Organization failed: ${(error as Error).message}`);
+      toast.error(`Organization failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const rotatePdf = useCallback(async (fileId: string, rotationMap: { [pageIndex: number]: number }) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const rotatePdf = useCallback(async (fileId: string, rotationMap: { [pageIndex: number]: number }, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Rotating PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Applying page rotations...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer);
+      const pdfDoc = await PDFDocument.load(srcBuffer);
       const pages = pdfDoc.getPages();
 
       for (const [pageIdxStr, targetAngle] of Object.entries(rotationMap)) {
@@ -404,28 +599,52 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const rotatedBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_rotated.pdf`,
-        buffer: rotatedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(rotatedBytes);
+        toast.success("PDF rotated successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_rotated.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: rotatedBytes
+        });
+
+        triggerDownload(rotatedBytes, filename);
+        toast.success("PDF rotated successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error rotating PDF:", error);
-      alert(`Rotation failed: ${(error as Error).message}`);
+      toast.error(`Rotation failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const watermarkPdf = useCallback(async (fileId: string, text: string, position: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const watermarkPdf = useCallback(async (fileId: string, text: string, position: string, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Adding watermark...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Applying watermark to PDF pages...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer.slice(0));
+      const pdfDoc = await PDFDocument.load(srcBuffer.slice(0));
       const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
       const pages = pdfDoc.getPages();
 
@@ -481,28 +700,52 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const watermarkedBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_watermarked.pdf`,
-        buffer: watermarkedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(watermarkedBytes);
+        toast.success("Watermark added successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_watermarked.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: watermarkedBytes
+        });
+
+        triggerDownload(watermarkedBytes, filename);
+        toast.success("Watermark added successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error watermarking PDF:", error);
-      alert(`Watermarking failed: ${(error as Error).message}`);
+      toast.error(`Watermarking failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const addPageNumbersPdf = useCallback(async (fileId: string, position: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const addPageNumbersPdf = useCallback(async (fileId: string, position: string, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Stamping page numbers...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Stamping page numbers...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer.slice(0));
+      const pdfDoc = await PDFDocument.load(srcBuffer.slice(0));
       const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
       const pages = pdfDoc.getPages();
       const totalPages = pages.length;
@@ -551,19 +794,29 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const numberedBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_numbered.pdf`,
-        buffer: numberedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(numberedBytes);
+        toast.success("Page numbers added successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_numbered.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: numberedBytes
+        });
+
+        triggerDownload(numberedBytes, filename);
+        toast.success("Page numbers added successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error numbering PDF pages:", error);
-      alert(`Numbering pages failed: ${(error as Error).message}`);
+      toast.error(`Numbering pages failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const imagesToPdf = useCallback(async (imageFiles: File[]) => {
+  const imagesToPdf = useCallback(async (imageFiles: File[], options?: { updateStudio?: boolean }) => {
+    const toastId = toast.loading("Converting images to PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Creating PDF document...");
@@ -594,24 +847,48 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       }
 
       const pdfBytes = await pdfDoc.save();
-      const firstImageName = imageFiles[0]?.name.split(".")[0] || "converted";
 
-      setProcessedFile({
-        name: `${firstImageName}_images.pdf`,
-        buffer: pdfBytes
-      });
+      if (options?.updateStudio) {
+        setActiveStudioFile(pdfBytes);
+        toast.success("PDF created from images in studio!", { id: toastId });
+      } else {
+        const firstImageName = imageFiles[0]?.name.split(".")[0] || "converted";
+        const filename = `${firstImageName}_images.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: pdfBytes
+        });
+
+        triggerDownload(pdfBytes, filename);
+        toast.success("PDF created from images! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error converting images to PDF:", error);
-      alert(`Conversion failed: ${(error as Error).message}`);
+      toast.error(`Conversion failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
   }, []);
 
-  const pdfToJpg = useCallback(async (fileId: string) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+  const pdfToJpg = useCallback(async (fileId: string, options?: { updateStudio?: boolean }) => {
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Converting PDF to JPEG...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Initializing PDF renderer...");
@@ -620,7 +897,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
       const pdfjsLib = await import("pdfjs-dist");
       pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(file.arrayBuffer.slice(0)) });
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(srcBuffer.slice(0)) });
       const doc = await loadingTask.promise;
       const totalPages = doc.numPages;
 
@@ -649,7 +926,7 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
         const base64Data = dataUrl.split(",")[1];
         images.push({
-          name: `${file.name.replace(".pdf", "")}_page_${i}.jpg`,
+          name: `${name.replace(".pdf", "")}_page_${i}.jpg`,
           base64: base64Data
         });
       }
@@ -661,10 +938,14 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         for (let j = 0; j < binaryString.length; j++) {
           bytes[j] = binaryString.charCodeAt(j);
         }
+        
+        const filename = images[0].name;
         setProcessedFile({
-          name: images[0].name,
+          name: filename,
           buffer: bytes
         });
+        
+        triggerDownload(bytes, filename);
       } else {
         setProcessingStep("Archiving JPEG images into ZIP...");
         const zip = new JSZip();
@@ -672,18 +953,23 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
           zip.file(img.name, img.base64, { base64: true });
         });
         const zipContent = await zip.generateAsync({ type: "uint8array" });
+        
+        const filename = `${name.replace(".pdf", "")}_images.zip`;
         setProcessedFile({
-          name: `${file.name.replace(".pdf", "")}_images.zip`,
+          name: filename,
           buffer: zipContent
         });
+        
+        triggerDownload(zipContent, filename);
       }
+      toast.success("PDF converted to JPEG! Download started.", { id: toastId });
     } catch (error) {
       console.error("Error converting PDF to JPG:", error);
-      alert(`Conversion failed: ${(error as Error).message}`);
+      toast.error(`Conversion failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
   const signPdf = useCallback(async (
     fileId: string, 
@@ -691,17 +977,33 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
     x: number, 
     y: number, 
     width: number, 
-    height: number
+    height: number,
+    options?: { updateStudio?: boolean }
   ) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Signing PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Stamping signature onto PDF page...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer.slice(0));
+      const pdfDoc = await PDFDocument.load(srcBuffer.slice(0));
       const pages = pdfDoc.getPages();
       
       const firstPage = pages[0];
@@ -728,34 +1030,59 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const signedBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_signed.pdf`,
-        buffer: signedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(signedBytes);
+        toast.success("PDF signed successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_signed.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: signedBytes
+        });
+
+        triggerDownload(signedBytes, filename);
+        toast.success("PDF signed successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error signing PDF:", error);
-      alert(`Signing failed: ${(error as Error).message}`);
+      toast.error(`Signing failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
   const cropPdf = useCallback(async (
     fileId: string, 
     x: number, 
     y: number, 
     width: number, 
-    height: number
+    height: number,
+    options?: { updateStudio?: boolean }
   ) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Cropping PDF...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Cropping PDF pages...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer.slice(0));
+      const pdfDoc = await PDFDocument.load(srcBuffer.slice(0));
       const pages = pdfDoc.getPages();
       
       const page1 = pages[0];
@@ -776,19 +1103,29 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const croppedBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_cropped.pdf`,
-        buffer: croppedBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(croppedBytes);
+        toast.success("PDF cropped successfully in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_cropped.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: croppedBytes
+        });
+
+        triggerDownload(croppedBytes, filename);
+        toast.success("PDF cropped successfully! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error cropping PDF:", error);
-      alert(`Cropping failed: ${(error as Error).message}`);
+      toast.error(`Cropping failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
 
-  const scansToPdf = useCallback(async (base64ImagesArray: string[]) => {
+  const scansToPdf = useCallback(async (base64ImagesArray: string[], options?: { updateStudio?: boolean }) => {
+    const toastId = toast.loading("Generating PDF from scans...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Creating PDF from camera scans...");
@@ -819,13 +1156,22 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const pdfBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: "scanned_document.pdf",
-        buffer: pdfBytes
-      });
+      if (options?.updateStudio) {
+        setActiveStudioFile(pdfBytes);
+        toast.success("Scanned PDF created in studio!", { id: toastId });
+      } else {
+        const filename = "scanned_document.pdf";
+        setProcessedFile({
+          name: filename,
+          buffer: pdfBytes
+        });
+
+        triggerDownload(pdfBytes, filename);
+        toast.success("Scanned PDF created! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error generating scanned PDF:", error);
-      alert(`Scanned PDF generation failed: ${(error as Error).message}`);
+      toast.error(`Scanned PDF generation failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
@@ -833,17 +1179,33 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
   const fillAndFlattenForm = useCallback(async (
     fileId: string, 
-    fieldDataMap: { [fieldName: string]: string | boolean }
+    fieldDataMap: { [fieldName: string]: string | boolean },
+    options?: { updateStudio?: boolean }
   ) => {
-    const file = files.find((f) => f.id === fileId);
-    if (!file) return;
+    let srcBuffer: ArrayBuffer | Uint8Array;
+    let name: string;
 
+    if (fileId === "studio" || options?.updateStudio) {
+      if (!activeStudioFile) {
+        toast.error("No active studio file found.");
+        return;
+      }
+      srcBuffer = activeStudioFile;
+      name = "studio.pdf";
+    } else {
+      const file = files.find((f) => f.id === fileId);
+      if (!file) return;
+      srcBuffer = file.arrayBuffer;
+      name = file.name;
+    }
+
+    const toastId = toast.loading("Filling and flattening PDF form...");
     setIsProcessing(true);
     setProcessedFile(null);
     setProcessingStep("Filling and flattening PDF form...");
 
     try {
-      const pdfDoc = await PDFDocument.load(file.arrayBuffer.slice(0));
+      const pdfDoc = await PDFDocument.load(srcBuffer.slice(0));
       const form = pdfDoc.getForm();
 
       for (const [fieldName, value] of Object.entries(fieldDataMap)) {
@@ -866,20 +1228,395 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
 
       const filledBytes = await pdfDoc.save();
 
-      setProcessedFile({
-        name: `${file.name.replace(".pdf", "")}_filled.pdf`,
-        buffer: filledBytes
-      });
+      if (fileId === "studio" || options?.updateStudio) {
+        setActiveStudioFile(filledBytes);
+        toast.success("Form filled and flattened in studio!", { id: toastId });
+      } else {
+        const filename = `${name.replace(".pdf", "")}_filled.pdf`;
+        setProcessedFile({
+          name: filename,
+          buffer: filledBytes
+        });
+
+        triggerDownload(filledBytes, filename);
+        toast.success("Form filled and flattened! Download started.", { id: toastId });
+      }
     } catch (error) {
       console.error("Error filling PDF form:", error);
-      alert(`Form filling failed: ${(error as Error).message}`);
+      toast.error(`Form filling failed: ${(error as Error).message}`, { id: toastId });
     } finally {
       setIsProcessing(false);
     }
-  }, [files]);
+  }, [files, activeStudioFile]);
+
+  const rotateStudioFile = useCallback(async (
+    buffer: Uint8Array,
+    rotationMap: { [pageIndex: number]: number }
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Applying page rotations in studio...");
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const pages = pdfDoc.getPages();
+
+      for (const [pageIdxStr, targetAngle] of Object.entries(rotationMap)) {
+        const pageIdx = parseInt(pageIdxStr, 10);
+        if (pageIdx >= 0 && pageIdx < pages.length) {
+          const page = pages[pageIdx];
+          page.setRotation(degrees(targetAngle));
+        }
+      }
+
+      const rotatedBytes = await pdfDoc.save();
+      setActiveStudioFile(rotatedBytes);
+      return rotatedBytes;
+    } catch (error) {
+      console.error("Error rotating studio file:", error);
+      toast.error(`Rotation failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const watermarkStudioFile = useCallback(async (
+    buffer: Uint8Array,
+    text: string,
+    position: string
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Adding watermark in studio...");
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const pages = pdfDoc.getPages();
+
+      for (let i = 0; i < pages.length; i++) {
+        const page = pages[i];
+        const { width, height } = page.getSize();
+        
+        let size = 12;
+        let rotationDegrees = 0;
+        let opacity = 0.5;
+        let x = 0;
+        let y = 0;
+
+        if (position === "center") {
+          size = 48;
+          opacity = 0.2;
+          rotationDegrees = 45;
+          const tw = helveticaFont.widthOfTextAtSize(text, size);
+          const th = helveticaFont.heightAtSize(size);
+          const rad = (rotationDegrees * Math.PI) / 180;
+          x = width / 2 - (tw * Math.cos(rad) - th * Math.sin(rad)) / 2;
+          y = height / 2 - (tw * Math.sin(rad) + th * Math.cos(rad)) / 2;
+        } else {
+          size = 14;
+          opacity = 0.4;
+          const tw = helveticaFont.widthOfTextAtSize(text, size);
+          const th = helveticaFont.heightAtSize(size);
+          if (position === "top-left") {
+            x = 30;
+            y = height - 30 - th;
+          } else if (position === "top-right") {
+            x = width - 30 - tw;
+            y = height - 30 - th;
+          } else if (position === "bottom-left") {
+            x = 30;
+            y = 30;
+          } else if (position === "bottom-right") {
+            x = width - 30 - tw;
+            y = 30;
+          }
+        }
+
+        page.drawText(text, {
+          x,
+          y,
+          size,
+          font: helveticaFont,
+          color: rgb(0.5, 0.5, 0.5),
+          opacity,
+          rotate: degrees(rotationDegrees),
+        });
+      }
+
+      const watermarkedBytes = await pdfDoc.save();
+      setActiveStudioFile(watermarkedBytes);
+      return watermarkedBytes;
+    } catch (error) {
+      console.error("Error watermarking studio file:", error);
+      toast.error(`Watermarking failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const deleteStudioPages = useCallback(async (
+    buffer: Uint8Array,
+    pageIndices: number[]
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Deleting pages in studio...");
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      
+      const sortedIndices = [...pageIndices].sort((a, b) => b - a);
+      for (const idx of sortedIndices) {
+        if (idx >= 0 && idx < pdfDoc.getPageCount()) {
+          pdfDoc.removePage(idx);
+        }
+      }
+
+      const modifiedBytes = await pdfDoc.save();
+      setActiveStudioFile(modifiedBytes);
+      return modifiedBytes;
+    } catch (error) {
+      console.error("Error deleting pages in studio:", error);
+      toast.error(`Page deletion failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const reorderStudioPages = useCallback(async (
+    buffer: Uint8Array,
+    newOrderIndices: number[]
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Reordering pages in studio...");
+    try {
+      const srcPdf = await PDFDocument.load(buffer);
+      const organizedPdf = await PDFDocument.create();
+
+      const copiedPages = await organizedPdf.copyPages(srcPdf, newOrderIndices);
+      copiedPages.forEach((page) => {
+        organizedPdf.addPage(page);
+      });
+
+      const organizedBytes = await organizedPdf.save();
+      setActiveStudioFile(organizedBytes);
+      return organizedBytes;
+    } catch (error) {
+      console.error("Error reordering pages in studio:", error);
+      toast.error(`Reorder failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const addPageNumbersStudioFile = useCallback(async (
+    buffer: Uint8Array,
+    position: string
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep("Stamping page numbers in studio...");
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const pages = pdfDoc.getPages();
+      const totalPages = pages.length;
+
+      for (let i = 0; i < totalPages; i++) {
+        const page = pages[i];
+        const { width, height } = page.getSize();
+        
+        const label = `Page ${i + 1} of ${totalPages}`;
+        const fontSize = 10;
+        const textWidth = helveticaFont.widthOfTextAtSize(label, fontSize);
+        const textHeight = helveticaFont.heightAtSize(fontSize);
+
+        let x = 0;
+        let y = 0;
+
+        if (position === "bottom-center") {
+          x = width / 2 - textWidth / 2;
+          y = 30;
+        } else if (position === "bottom-left") {
+          x = 30;
+          y = 30;
+        } else if (position === "bottom-right") {
+          x = width - 30 - textWidth;
+          y = 30;
+        } else if (position === "top-center") {
+          x = width / 2 - textWidth / 2;
+          y = height - 30 - textHeight;
+        } else if (position === "top-left") {
+          x = 30;
+          y = height - 30 - textHeight;
+        } else if (position === "top-right") {
+          x = width - 30 - textWidth;
+          y = height - 30 - textHeight;
+        }
+
+        page.drawText(label, {
+          x,
+          y,
+          size: fontSize,
+          font: helveticaFont,
+          color: rgb(0.4, 0.4, 0.4),
+          opacity: 0.8,
+        });
+      }
+
+      const modifiedBytes = await pdfDoc.save();
+      setActiveStudioFile(modifiedBytes);
+      return modifiedBytes;
+    } catch (error) {
+      console.error("Error adding page numbers in studio:", error);
+      toast.error(`Page numbering failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const cropStudioPage = useCallback(async (
+    buffer: Uint8Array,
+    pageIndex: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep(`Cropping page ${pageIndex + 1} in studio...`);
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const pages = pdfDoc.getPages();
+      if (pageIndex < 0 || pageIndex >= pages.length) {
+        throw new Error("Invalid page index");
+      }
+      const page = pages[pageIndex];
+      page.setCropBox(x, y, width, height);
+
+      const modifiedBytes = await pdfDoc.save();
+      setActiveStudioFile(modifiedBytes);
+      return modifiedBytes;
+    } catch (error) {
+      console.error("Error cropping page in studio:", error);
+      toast.error(`Cropping failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const signStudioPage = useCallback(async (
+    buffer: Uint8Array,
+    pageIndex: number,
+    signatureDataUrl: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number
+  ) => {
+    setIsProcessing(true);
+    setProcessingStep(`Signing page ${pageIndex + 1} in studio...`);
+    try {
+      const pdfDoc = await PDFDocument.load(buffer);
+      const pages = pdfDoc.getPages();
+      if (pageIndex < 0 || pageIndex >= pages.length) {
+        throw new Error("Invalid page index");
+      }
+      const page = pages[pageIndex];
+
+      // Convert base64 data URL to bytes
+      const base64Data = signatureDataUrl.split(",")[1];
+      const binaryString = window.atob(base64Data);
+      const imageBytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        imageBytes[i] = binaryString.charCodeAt(i);
+      }
+
+      const embeddedPng = await pdfDoc.embedPng(imageBytes);
+
+      page.drawImage(embeddedPng, {
+        x,
+        y,
+        width,
+        height,
+      });
+
+      const modifiedBytes = await pdfDoc.save();
+      setActiveStudioFile(modifiedBytes);
+      return modifiedBytes;
+    } catch (error) {
+      console.error("Error signing page in studio:", error);
+      toast.error(`Signing failed: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const exportStudioFile = useCallback(async (
+    compressionLevel?: "none" | "low" | "medium" | "high",
+    password?: string,
+    format?: "pdf" | "jpg"
+  ) => {
+    if (!activeStudioFile) {
+      toast.error("No active studio file to export.");
+      return;
+    }
+
+    if (format === "jpg") {
+      await pdfToJpg("studio");
+      return;
+    }
+
+    const toastId = toast.loading("Exporting studio file...");
+    setIsProcessing(true);
+    setProcessingStep("Preparing export...");
+
+    try {
+      let currentBuffer = activeStudioFile;
+
+      if (compressionLevel && compressionLevel !== "none") {
+        setProcessingStep("Optimizing PDF structure...");
+        const pdfDoc = await PDFDocument.load(currentBuffer);
+        pdfDoc.setTitle("");
+        pdfDoc.setAuthor("");
+        pdfDoc.setSubject("");
+        pdfDoc.setCreator("");
+        pdfDoc.setProducer("");
+        currentBuffer = await pdfDoc.save({
+          useObjectStreams: true,
+          updateFieldAppearances: false,
+        });
+      }
+
+      if (password && password.trim() !== "") {
+        setProcessingStep("Encrypting export file...");
+        currentBuffer = await encryptPDF(currentBuffer, password);
+      }
+
+      const filename = "aeropdf_studio_export.pdf";
+      setProcessedFile({
+        name: filename,
+        buffer: currentBuffer
+      });
+
+      triggerDownload(currentBuffer, filename);
+      toast.success("Studio file exported successfully! Download started.", { id: toastId });
+    } catch (error) {
+      console.error("Error exporting studio file:", error);
+      toast.error(`Export failed: ${(error as Error).message}`, { id: toastId });
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [activeStudioFile, pdfToJpg]);
 
   const resetWorkspace = useCallback(() => {
     setFiles([]);
+    setProcessedFile(null);
+  }, []);
+
+  const reorderPdfs = useCallback((reorderedFiles: PdfFile[]) => {
+    setFiles(reorderedFiles);
     setProcessedFile(null);
   }, []);
 
@@ -890,6 +1627,16 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         isProcessing,
         processingStep,
         processedFile,
+        activeStudioFile,
+        setActiveStudioFile,
+        rotateStudioFile,
+        watermarkStudioFile,
+        deleteStudioPages,
+        reorderStudioPages,
+        addPageNumbersStudioFile,
+        cropStudioPage,
+        signStudioPage,
+        exportStudioFile,
         addPdfs,
         removePdf,
         movePdf,
@@ -908,7 +1655,8 @@ export function PdfProvider({ children }: { children: React.ReactNode }) {
         cropPdf,
         scansToPdf,
         fillAndFlattenForm,
-        resetWorkspace
+        resetWorkspace,
+        reorderPdfs
       }}
     >
       {children}
